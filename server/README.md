@@ -30,7 +30,7 @@ All three endpoints require a bearer token:
 
 - `GET /api/quests?offset=180` reads today's verified snapshot progress. `offset` is minutes east of UTC.
 - `POST /api/chest/claim` with `{"day":"YYYY-MM-DD","offset":180}` checks the server-derived date, at least 30 XP and a course lesson on that date. The server awards 40 crystals in one transaction, once per user and date. The server validates submitted progress for shape and plausibility; learning takes place on the client and does not have server-verified answers.
-- `GET /api/league/weekly` returns the current Monday-based UTC week, tier, movement and standings (top 50 and the caller's actual rank). The server derives weekly scores from validated daily XP in synced snapshots. The top five of a tier move up and the bottom three move down (promotion wins if the groups overlap); inactive weeks do not count.
+- `GET /api/league/weekly?offset=180` returns the current Monday-based local week, tier, movement and standings (top 50 and the caller's actual rank). Progress uploads use the same `offset` (minutes east of UTC, defaults to 0). The server derives the local date from its clock and uses only elapsed days in that week to compute the score. The top five of a tier move up and the bottom three move down (promotion wins if the groups overlap); inactive weeks do not count.
 
 ## Deploy on Fly.io (optional)
 

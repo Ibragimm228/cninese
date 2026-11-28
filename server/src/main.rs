@@ -196,6 +196,8 @@ async fn get_progress(State(db): State<Db>, headers: HeaderMap) -> Result<Json<V
 #[derive(Deserialize)]
 struct Snapshot {
     state: Value,
+    #[serde(default)]
+    offset: i32,
     /// `updatedAt` of the copy this device last saw; 0 when it has seen none
     #[serde(default)]
     base: i64,
@@ -209,10 +211,8 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     let mut db = db.lock().unwrap();
     let user = user_of(&db, &headers)?;
     let tx = db.transaction()?;
-    let week = motivation::current_week(&tx, now)?;
-    let today: String = tx.query_row("SELECT date(?1, 'unixepoch')", [now / 1000], |row| row.get(0))?;
-    let elapsed: Vec<String> = week.iter().take_while(|day| *day <= &today).cloned().collect();
-    let summary = validate::check(&s.state, &elapsed).map_err(bad)?;
+    let week = motivation::elapsed_week(&tx, now, s.offset)?;
+    let summary = validate::check(&s.state, &week).map_err(bad)?;
     let stored: Option<i64> = tx.query_row("SELECT updated_at FROM progress WHERE user_id = ?1", [user], |r| r.get(0)).optional()?;
     if stored.is_some_and(|at| at != s.base) {
         return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));

@@ -27,13 +27,15 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-pub fn current_week(db: &Connection, now: i64) -> rusqlite::Result<Vec<String>> {
+pub fn elapsed_week(db: &Connection, now: i64, offset: i32) -> Result<Vec<String>, ApiError> {
+    let (today, _) = local_day(db, now, offset)?;
     let mut stmt = db.prepare(
         "WITH RECURSIVE days(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM days WHERE n < 6)
-         SELECT date(?1, 'unixepoch', '-6 days', 'weekday 1', '+' || n || ' days') FROM days ORDER BY n",
+         SELECT date(?1, '-6 days', 'weekday 1', '+' || n || ' days') AS day
+         FROM days WHERE day <= ?1 ORDER BY n",
     )?;
-    let days = stmt.query_map([now / 1000], |row| row.get(0))?.collect();
-    days
+    let days = stmt.query_map([today], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(days)
 }
 
 fn tier_for(db: &Connection, user: i64, week: &str) -> rusqlite::Result<(i64, i64)> {
@@ -63,10 +65,10 @@ pub fn record_week(db: &Connection, user: i64, week: &str, xp: i64) -> rusqlite:
     Ok(())
 }
 
-pub async fn weekly(State(db): State<Db>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn weekly(State(db): State<Db>, headers: HeaderMap, Query(time): Query<LocalTime>) -> Result<Json<Value>, ApiError> {
     let db = db.lock().unwrap();
     let user = user_of(&db, &headers)?;
-    let week = &current_week(&db, now_ms())?[0];
+    let week = &elapsed_week(&db, now_ms(), time.offset)?[0];
     Ok(Json(standings(&db, user, week)?))
 }
 
@@ -91,7 +93,7 @@ pub struct LocalTime {
     offset: i32,
 }
 
-fn quest_day(db: &Connection, now: i64, offset: i32) -> Result<(String, i64), ApiError> {
+fn local_day(db: &Connection, now: i64, offset: i32) -> Result<(String, i64), ApiError> {
     if !(-720..=840).contains(&offset) { return Err(bad("offset: outside supported time zones")); }
     let offset = i64::from(offset) * 60_000; // positive east of UTC
     let local = now + offset;
@@ -145,7 +147,7 @@ pub async fn quests(State(db): State<Db>, headers: HeaderMap, Query(time): Query
     let db = db.lock().unwrap();
     let user = user_of(&db, &headers)?;
     let now = now_ms();
-    let (day, start) = quest_day(&db, now, time.offset)?;
+    let (day, start) = local_day(&db, now, time.offset)?;
     let (state, _) = load_progress(&db, user)?;
     let (xp, lesson) = progress(&state, &day, start, now);
     let opened = claimed(&db, user, &day)? || state["chestDay"].as_str() == Some(&day);
@@ -165,7 +167,7 @@ pub async fn chest(State(db): State<Db>, headers: HeaderMap, Json(claim): Json<C
 }
 
 fn claim_reward(db: &mut Connection, user: i64, claim: Claim, now: i64) -> Result<Value, ApiError> {
-    let (day, start) = quest_day(db, now, claim.offset)?;
+    let (day, start) = local_day(db, now, claim.offset)?;
     if day != claim.day { return Err(bad("chest: only today's chest can be opened")); }
     let tx = db.transaction()?;
     if claimed(&tx, user, &day)? {
@@ -209,8 +211,8 @@ mod tests {
     fn weekly_rank_rolls_over_from_the_previous_tier_and_uses_monday_utc() {
         let db = database();
         let monday: i64 = db.query_row("SELECT unixepoch('2026-11-23') * 1000", [], |r| r.get(0)).unwrap();
-        assert_eq!(current_week(&db, monday).unwrap()[0], "2026-11-23");
-        assert_eq!(current_week(&db, monday - 1).unwrap()[0], "2026-11-16");
+        assert_eq!(elapsed_week(&db, monday, 0).ok().unwrap()[0], "2026-11-23");
+        assert_eq!(elapsed_week(&db, monday - 1, 0).ok().unwrap()[0], "2026-11-16");
         for user in 1..=15 {
             record_week(&db, user, "2026-11-16", 25).unwrap();
         }
@@ -228,13 +230,29 @@ mod tests {
     }
 
     #[test]
+    fn sunday_xp_counts_in_the_local_week_after_monday_utc() {
+        let db = database();
+        let now: i64 = db.query_row("SELECT unixepoch('2026-11-23 02:00') * 1000", [], |r| r.get(0)).unwrap();
+        let local = elapsed_week(&db, now, -300).ok().unwrap();
+        assert_eq!((local[0].as_str(), local.last().unwrap().as_str()), ("2026-11-16", "2026-11-22"));
+        let state = json!({ "xp": 45, "streak": 0, "bestStreak": 0,
+            "xpByDay": { "2026-11-22": 30, "2026-11-23": 15 }, "words": {}, "lessons": {}, "achievements": {} });
+        assert_eq!(crate::validate::check(&state, &local).unwrap().week_xp, 30);
+        let utc = elapsed_week(&db, now, 0).ok().unwrap();
+        assert_eq!(utc, ["2026-11-23"]);
+        assert_eq!(crate::validate::check(&state, &utc).unwrap().week_xp, 15);
+        assert!(elapsed_week(&db, now, 1441).is_err());
+        assert!(elapsed_week(&db, now, -1441).is_err());
+    }
+
+    #[test]
     fn chest_checks_date_and_activity_and_pays_once_in_one_transaction() {
         let mut db = database();
         let now: i64 = db.query_row("SELECT unixepoch('2026-11-23 23:30') * 1000", [], |r| r.get(0)).unwrap();
         let claim = || Claim { day: "2026-11-24".into(), offset: 120 };
         let past = Claim { day: "2026-11-23".into(), offset: 120 };
         assert_eq!(claim_reward(&mut db, 1, past, now).err().unwrap().0, StatusCode::BAD_REQUEST);
-        assert!(quest_day(&db, now, 999).is_err());
+        assert!(local_day(&db, now, 999).is_err());
         let save = |db: &Connection, xp, last_at| {
             db.execute(
                 "INSERT INTO progress (user_id, state, xp, streak, updated_at) VALUES (1, ?1, ?2, 0, ?3)

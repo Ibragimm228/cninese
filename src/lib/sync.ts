@@ -1,7 +1,6 @@
 import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
-import { addDays, dayKey } from './date'
-import { weekStart } from './motivation'
+import { dayKey } from './date'
 import { useApp } from './store'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
@@ -59,9 +58,7 @@ export function push(): Promise<void> {
 async function upload(retry = true): Promise<void> {
   if (!API || !owner || session()?.token !== owner) return
   try {
-    const start = weekStart()
-    const week = Array.from({ length: 7 }, (_, index) => addDays(start, index))
-    const body = { state: snapshot(), week, base: Number(localStorage.getItem(BASE) ?? 0) }
+    const body = { state: snapshot(), offset: timezoneOffset(), base: Number(localStorage.getItem(BASE) ?? 0) }
     const token = owner
     const { updatedAt, chestBonus = 0, chestReceipt = null } = await call<{ updatedAt: number; chestBonus?: number; chestReceipt?: number | null }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
     if (session()?.token !== token) return
@@ -125,7 +122,7 @@ export async function signOut(): Promise<void> {
 
 export async function leagueTable(): Promise<WeeklyLeague> {
   await push()
-  return call<WeeklyLeague>('/api/league/weekly')
+  return call<WeeklyLeague>(`/api/league/weekly?offset=${timezoneOffset()}`)
 }
 
 const timezoneOffset = () => -new Date().getTimezoneOffset()
