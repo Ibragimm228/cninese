@@ -6,6 +6,7 @@ import { PageHeader } from '../components/AppShell'
 import { Button } from '../components/Button'
 import { AccountCard } from '../components/Account'
 import { CompanionPicker } from '../components/Companion'
+import { PwaSettings } from '../components/PwaSettings'
 import { AchievementIcon, BoltIcon, FlameIcon, GemIcon, HeartIcon, SnowIcon, TrophyIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
 import { advancedLessonCount } from '../data/course'
@@ -106,6 +107,7 @@ export default function Profile() {
           {!hasChineseVoice() && <p className="mt-3 rounded-xl bg-gold/20 p-3 text-sm">В браузере не найден китайский голос, озвучка может не работать. Лучше всего — Chrome, Edge или Safari.</p>}
         </div>
         <div className="flex flex-col gap-6">
+          <PwaSettings />
           <div className="rounded-3xl border-2 border-paper-3 bg-card p-6">
             <h2 className="flex items-center gap-2 font-display text-lg font-bold">Магазин <GemIcon size={20} /> <span className="text-sky">{s.gems}</span></h2>
             <div className="mt-4 flex items-center gap-3">

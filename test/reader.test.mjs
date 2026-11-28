@@ -32,6 +32,7 @@ const { STORY_XP, todayXp, useApp } = await vite.ssrLoadModule('/src/lib/store.t
 const { CHEST_GEMS, nextLeagueTier, settleLocalLeague } = await vite.ssrLoadModule('/src/lib/motivation.ts')
 const { activityWeeks } = await vite.ssrLoadModule('/src/lib/stats.ts')
 const { wordDrill } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { reminderDue } = await vite.ssrLoadModule('/src/lib/pwa.ts')
 
 test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
   assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)
@@ -149,4 +150,12 @@ test('the one-word drill asks only about the selected word in both directions', 
   const drill = wordDrill(word)
   assert.deepEqual(drill.map((ex) => ex.direction), ['zh-ru', 'ru-zh'])
   assert.ok(drill.every((ex) => ex.word === word && ex.options.length === 4))
+})
+
+test('a local reminder only fires at its opted-in time and once per date', () => {
+  const now = new Date(2026, 10, 11, 19, 0, 35)
+  assert.equal(reminderDue(now, '', null), false)
+  assert.equal(reminderDue(now, '19:01', null), false)
+  assert.equal(reminderDue(now, '19:00', null), true)
+  assert.equal(reminderDue(now, '19:00', now.toDateString()), false)
 })
