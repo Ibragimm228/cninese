@@ -49,32 +49,43 @@ function detectPitchJs(buf: Float32Array, sampleRate: number): { hz: number | nu
 }
 
 export async function recordPitch(ms: number, onFrame: (f: PitchFrame) => void, signal?: AbortSignal): Promise<PitchFrame[]> {
-  await loadPitchWasm()
+  signal?.throwIfAborted()
+  void loadPitchWasm()
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-  const ctx = new AudioContext()
-  const src = ctx.createMediaStreamSource(stream)
-  const an = ctx.createAnalyser()
-  an.fftSize = 2048
-  src.connect(an)
-  const buf = new Float32Array(an.fftSize)
-  const frames: PitchFrame[] = []
-  const start = performance.now()
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      const t = performance.now() - start
-      if (t > ms || signal?.aborted) return resolve()
-      an.getFloatTimeDomainData(buf)
-      const { hz, level } = detectPitch(buf, ctx.sampleRate)
-      const f = { t, hz, level }
-      frames.push(f)
-      onFrame(f)
-      requestAnimationFrame(tick)
-    }
-    tick()
-  })
-  stream.getTracks().forEach((t) => t.stop())
-  void ctx.close()
-  return frames
+  let ctx: AudioContext | undefined
+  try {
+    signal?.throwIfAborted()
+    const audio = ctx = new AudioContext()
+    const an = audio.createAnalyser()
+    an.fftSize = 2048
+    audio.createMediaStreamSource(stream).connect(an)
+    const buf = new Float32Array(an.fftSize)
+    const frames: PitchFrame[] = []
+    const start = performance.now()
+    await new Promise<void>((resolve) => {
+      let frame = 0
+      const stop = () => {
+        cancelAnimationFrame(frame)
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', stop)
+        resolve()
+      }
+      const timer = setTimeout(stop, ms)
+      signal?.addEventListener('abort', stop, { once: true })
+      const tick = () => {
+        an.getFloatTimeDomainData(buf)
+        const f = { t: performance.now() - start, ...detectPitch(buf, audio.sampleRate) }
+        frames.push(f)
+        onFrame(f)
+        frame = requestAnimationFrame(tick)
+      }
+      tick()
+    })
+    return frames
+  } finally {
+    stream.getTracks().forEach((track) => track.stop())
+    void ctx?.close()
+  }
 }
 
 /** Trim silence, convert to semitones relative to the speaker's median, normalise to 0..1 over time. */
