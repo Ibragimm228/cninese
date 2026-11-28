@@ -50,6 +50,7 @@ export type AppState = {
   lessons: Record<string, LessonRecord>
   stories: Record<string, true>
   chestDay: string | null
+  chestReceipt: number | null
   localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
   achievements: Record<string, number>
@@ -118,6 +119,7 @@ const initial: AppState = {
   lessons: {},
   stories: {},
   chestDay: null,
+  chestReceipt: null,
   localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
   achievements: {},

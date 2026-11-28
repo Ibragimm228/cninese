@@ -62,8 +62,13 @@ async function upload(retry = true): Promise<void> {
     const start = weekStart()
     const week = Array.from({ length: 7 }, (_, index) => addDays(start, index))
     const body = { state: snapshot(), week, base: Number(localStorage.getItem(BASE) ?? 0) }
-    const { updatedAt } = await call<{ updatedAt: number }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+    const token = owner
+    const { updatedAt, chestBonus = 0, chestReceipt = null } = await call<{ updatedAt: number; chestBonus?: number; chestReceipt?: number | null }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+    if (session()?.token !== token) return
     localStorage.setItem(BASE, String(updatedAt))
+    if (chestBonus || chestReceipt !== useApp.getState().chestReceipt) {
+      useApp.setState((s) => ({ gems: s.gems + chestBonus, chestReceipt }))
+    }
   } catch (e) {
     // another device saved first: catch up with it instead of overwriting its lessons
     if (retry && e instanceof Error && e.message === STALE) await download(true)
@@ -84,6 +89,7 @@ async function download(fromUpload: boolean): Promise<void> {
   if (state && (state.xp ?? 0) >= current.xp) {
     useApp.setState({
       ...state,
+      chestReceipt: typeof state.chestReceipt === 'number' ? state.chestReceipt : null,
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,
     })
@@ -141,7 +147,7 @@ export function claimChest(): Promise<void> {
     })
     if (session()?.token !== token) throw new Error('session changed')
     localStorage.setItem(BASE, String(updatedAt))
-    useApp.setState({ chestDay: day, gems })
+    useApp.setState({ chestDay: day, chestReceipt: updatedAt, gems })
   })
 }
 

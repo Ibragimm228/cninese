@@ -201,9 +201,8 @@ struct Snapshot {
     base: i64,
 }
 
-async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(s): Json<Snapshot>) -> Result<Json<Value>, ApiError> {
-    let text = s.state.to_string();
-    if text.len() > validate::MAX_SNAPSHOT_BYTES {
+async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Json<Snapshot>) -> Result<Json<Value>, ApiError> {
+    if s.state.to_string().len() > validate::MAX_SNAPSHOT_BYTES {
         return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "snapshot is too large".into()));
     }
     let now = now_ms();
@@ -218,15 +217,16 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(s): Json<Sn
     if stored.is_some_and(|at| at != s.base) {
         return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));
     }
+    let chest_bonus = motivation::restore_chest_rewards(&tx, user, &mut s.state)?;
     let updated_at = now.max(stored.unwrap_or(0) + 1);
     tx.execute(
         "INSERT INTO progress (user_id, state, xp, streak, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(user_id) DO UPDATE SET state = ?2, xp = ?3, streak = ?4, updated_at = ?5",
-        params![user, text, summary.xp, summary.streak, updated_at],
+        params![user, s.state.to_string(), summary.xp, summary.streak, updated_at],
     )?;
     motivation::record_week(&tx, user, &week[0], summary.week_xp)?;
     tx.commit()?;
-    Ok(Json(json!({ "updatedAt": updated_at })))
+    Ok(Json(json!({ "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"] })))
 }
 
 #[derive(Deserialize)]
