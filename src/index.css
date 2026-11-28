@@ -270,6 +270,7 @@ html.lenis body {
 .app-topbar > div:last-child { margin-inline-start: auto; }
 .app-scene { padding-bottom: calc(var(--app-dock-clearance) + env(safe-area-inset-bottom)); animation: scene-in .42s var(--ease-out-expo) backwards; }
 .app-search { top: var(--app-topbar-height); margin-bottom: var(--layout-section); }
+.app-search button:focus-visible { outline-color: var(--color-ink); }
 .lesson-header { padding-block: .5rem; padding-inline-end: calc(var(--layout-gutter) + var(--target-size) + .5rem); }
 .lesson-content { padding-bottom: calc(12rem + env(safe-area-inset-bottom)); }
 .lesson-actions { padding-block: 1rem calc(1rem + env(safe-area-inset-bottom)); }
