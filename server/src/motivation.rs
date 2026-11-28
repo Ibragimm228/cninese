@@ -43,6 +43,14 @@ fn tier_for(db: &Connection, user: i64, week: &str) -> rusqlite::Result<(i64, i6
         "SELECT week, tier, xp FROM league WHERE user_id = ?1 AND week < ?2 AND xp > 0 ORDER BY week DESC LIMIT 1",
         params![user, week], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).optional()?;
+    let assigned: Option<i64> = db.query_row(
+        "SELECT tier FROM league WHERE user_id = ?1 AND week = ?2 AND xp > 0",
+        params![user, week], |row| row.get(0),
+    ).optional()?;
+    if let Some(assigned) = assigned {
+        let prior_tier = previous.as_ref().map_or(1, |(_, tier, _)| *tier);
+        return Ok((assigned, assigned - prior_tier));
+    }
     let Some((prev_week, tier, xp)) = previous else { return Ok((1, 0)); };
     let (ahead, size): (i64, i64) = db.query_row(
         "SELECT count(*) FILTER (WHERE xp > ?3 OR (xp = ?3 AND user_id < ?4)), count(*)
@@ -227,6 +235,27 @@ mod tests {
         assert_eq!(result["rows"], json!([{ "rank": 1, "me": true, "name": "User 1", "xp": 100 }]));
         assert_eq!(result["tier"], 2);
         assert_eq!(result["movement"], 1);
+    }
+
+    #[test]
+    fn late_previous_week_xp_does_not_hide_an_assigned_league_score() {
+        let db = database();
+        let previous = "2026-11-16";
+        let current = "2026-11-23";
+        for user in 1..=15 {
+            record_week(&db, user, previous, 25).unwrap();
+        }
+        record_week(&db, 5, current, 15).unwrap();
+        assert_eq!(standings(&db, 5, current).unwrap()["tier"], 2);
+
+        record_week(&db, 8, previous, 50).unwrap();
+        let standings_before_upload = standings(&db, 5, current).unwrap();
+        assert_eq!(standings_before_upload["rows"][0]["xp"], 15);
+        record_week(&db, 5, current, 30).unwrap();
+        let result = standings(&db, 5, current).unwrap();
+        assert_eq!(result["tier"], 2);
+        assert_eq!(result["movement"], 1);
+        assert_eq!(result["rows"], json!([{ "rank": 1, "me": true, "name": "User 5", "xp": 30 }]));
     }
 
     #[test]
