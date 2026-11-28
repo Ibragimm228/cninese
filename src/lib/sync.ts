@@ -1,5 +1,6 @@
-import { addDays, dayKey } from './date'
+import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
+import { addDays, dayKey } from './date'
 import { useApp } from './store'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
@@ -64,8 +65,14 @@ export async function pull(): Promise<void> {
   if (!API || !session()) return
   const { state, updatedAt } = await call<{ state: (Record<string, unknown> & { xp?: number }) | null; updatedAt: number }>('/api/progress')
   localStorage.setItem(BASE, String(updatedAt))
-  if (state && (state.xp ?? 0) >= useApp.getState().xp) useApp.setState({ ...state, theme: useApp.getState().theme })
-  else await push()
+  const current = useApp.getState()
+  if (state && (state.xp ?? 0) >= current.xp) {
+    useApp.setState({
+      ...state,
+      theme: current.theme,
+      companionId: companionFor(state.companionId ?? current.companionId).id,
+    })
+  } else await push()
 }
 
 export async function signIn(mode: 'login' | 'register', name: string, password: string): Promise<Session> {

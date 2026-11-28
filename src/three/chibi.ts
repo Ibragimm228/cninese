@@ -39,7 +39,6 @@ type ActCtx = {
   add: (bone: string, x: number, y: number, z: number) => void
   /** moves the held prop in world space */
   lift: (x: number, y: number, z: number) => void
-  showFlash: () => void
   bones: Bones
 }
 type Act = { dur: number; face?: (u: number) => ActFace; pose: (u: number, k: number, c: ActCtx) => void }
@@ -143,41 +142,6 @@ const ACTS: Record<string, Act> = {
       c.bones.hips?.position.setY((c.bones.hips.userData.y as number) + hop * 0.05)
     },
   },
-  selfie: {
-    dur: 3.15,
-    face: (u) => ({ eyes: u > 0.57 && u < 0.64 ? 'happy' : undefined }),
-    pose: (u, k, c) => {
-      const tap = bump(u, 0.49, 0.61)
-      c.add('upperarm_L', -1.07 * k, 0, -0.11 * k)
-      c.add('forearm_L', -0.69 * k, 0.03 * k, 0)
-      c.add('hand_L', 1.71 * k - tap * 0.12, 0.06 * k, -0.04 * k)
-      c.add('head', -0.10 * k, 0.24 * k, -0.13 * k)
-      c.add('chest', 0, -0.09 * k, -0.035 * k)
-      if (u > 0.57 && u < 0.61) c.showFlash()
-    },
-  },
-  hairAdjust: {
-    dur: 3,
-    pose: (u, k, c) => {
-      const brush = bump(u, 0.31, 0.74)
-      c.add('upperarm_R', -0.10 * k, 0, -2.24 * k)
-      c.add('forearm_R', -0.30 * k, 0, -1.78 * k + brush * 0.18)
-      c.add('hand_R', 0.51 * k, -0.33 * k, 0.17 * k)
-      c.add('head', 0.05 * k, 0.18 * k, 0.10 * k)
-      c.add('spine', 0, 0.12 * k, -0.05 * k)
-    },
-  },
-  poseTurn: {
-    dur: 3.4,
-    pose: (u, k, c) => {
-      const turn = hold(u, 0.09, 0.91, 0.25)
-      c.add('root', 0, -1.22 * turn, 0)
-      c.add('chest', 0.06 * k, -0.17 * k, 0.04 * k)
-      c.add('head', -0.04 * k, 0.41 * k, 0.08 * k)
-      c.add('upperarm_R', -0.26 * k, 0, -0.29 * k)
-      c.add('forearm_R', -0.38 * k, 0, 0.68 * k)
-    },
-  },
   // everyone: looks the question over, head cocked
   think: {
     dur: 2.6,
@@ -222,13 +186,6 @@ const specs: Record<CompanionId, Spec> = {
     cheerArms: ['L'],
     acts: ['wakuwaku', 'munch', 'think'],
   },
-  vazira: {
-    rest: { upperarm_L: [-0.24, 0, 0.03], forearm_L: [-0.49, 0, 0], hand_L: [0.38, -0.08, 0.04],
-      upperarm_R: [0, 0, -0.045], forearm_R: [-0.10, 0, 0.03], hand_R: [0.09, 0.65, 0.02] },
-    waveArm: 'R',
-    cheerArms: ['R'],
-    acts: ['selfie', 'hairAdjust', 'poseTurn', 'think'],
-  },
 }
 
 const base = import.meta.env.BASE_URL
@@ -250,9 +207,6 @@ function load(id: CompanionId, lite: boolean) {
 const TOON_PARS = /* glsl */ `
 varying vec3 vViewPosition;
 uniform vec3 uTint;
-uniform vec3 uRim;
-uniform float uNeon;
-uniform float uSheen;
 struct ToonMaterial { vec3 diffuseColor; };
 // two flat tones with a hard edge; cast shadows fall into the same shade tone instead of going grey
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
@@ -273,22 +227,15 @@ const TOON_RIM = /* glsl */ `
 		vec3 rimView = normalize( vViewPosition );
 		float rimEdge = smoothstep( 0.6, 0.66, 1.0 - max( dot( normal, rimView ), 0.0 ) );
 		float rimSide = smoothstep( 0.05, 0.3, normal.y * 0.7 - normal.x * 0.7 );
-		outgoingLight += ( diffuseColor.rgb * 0.3 + 0.14 ) * uRim * rimEdge * rimSide;
-		outgoingLight += uRim * uNeon * smoothstep( 0.44, 0.84, 1.0 - max( dot( normal, rimView ), 0.0 ) )
-			* smoothstep( 0.22, 0.70, -normal.x + 0.19 * normal.y );
-		float sheen = smoothstep( 0.73, 0.94, dot( normal, normalize( rimView + vec3( 0.58, 0.84, 0.36 ) ) ) );
-		outgoingLight += vec3( 0.15, 0.10, 0.20 ) * uSheen * sheen * sheen;
+		outgoingLight += ( diffuseColor.rgb * 0.3 + 0.14 ) * rimEdge * rimSide;
 	}
 	#include <opaque_fragment>
 `
 
-function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string, rim?: string, sheen = 0) {
+function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string) {
   const m = new THREE.MeshToonMaterial({ color, vertexColors })
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTint = { value: new THREE.Color(tint) }
-    shader.uniforms.uRim = { value: new THREE.Color(rim ?? '#ffffff') }
-    shader.uniforms.uNeon = { value: rim ? 0.27 : 0 }
-    shader.uniforms.uSheen = { value: sheen }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_toon_pars_fragment>', TOON_PARS)
       .replace('#include <opaque_fragment>', TOON_RIM)
@@ -313,7 +260,7 @@ function stylise(root: THREE.Object3D) {
     const mesh = o as THREE.SkinnedMesh
     if (!mesh.isMesh) return
     const src = mesh.material as THREE.MeshStandardMaterial
-    const data = src.userData as { kind?: string; outline?: number; tint?: string; rim?: string; sheen?: number }
+    const data = src.userData as { kind?: string; outline?: number; tint?: string }
     const vertexColors = !!mesh.geometry.attributes.color
     mesh.frustumCulled = false
     if (data.kind === 'unlit') {
@@ -322,7 +269,7 @@ function stylise(root: THREE.Object3D) {
     }
     mesh.material = data.kind === 'metal'
       ? new THREE.MeshStandardMaterial({ color: src.color, vertexColors, metalness: 0.9, roughness: 0.3 })
-      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4', data.rim, data.sheen)
+      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4')
     mesh.castShadow = true
     mesh.receiveShadow = data.kind !== 'metal'
     if (data.outline && mesh.isSkinnedMesh) {
@@ -356,7 +303,7 @@ export async function createChibi(id: CompanionId, reducedMotion = false, lite =
     if ((o as THREE.Bone).isBone) { bones[o.name] = o as THREE.Bone; o.userData.y = o.position.y; o.userData.rest = o.position.clone() }
     else if ((o as THREE.Mesh).isMesh && !o.userData.hull) meshes.push(o)
   })
-  const toggles = Object.fromEntries(['eyes_open', 'iris', 'eyes_closed', 'eyes_happy', 'mouth_open', 'mouth_rest', 'camera_flash'].map((name) => [name, meshes.filter((o) => o.name === name || o.parent?.name === name)]))
+  const toggles = Object.fromEntries(['eyes_open', 'iris', 'eyes_closed', 'eyes_happy', 'mouth_open', 'mouth_rest'].map((name) => [name, meshes.filter((o) => o.name === name || o.parent?.name === name)]))
   const show = (name: string, on: boolean) => { for (const o of toggles[name]) o.visible = on }
   const rot = (name: string, x = 0, y = 0, z = 0) => {
     const b = bones[name]
@@ -366,7 +313,7 @@ export async function createChibi(id: CompanionId, reducedMotion = false, lite =
   }
   const sway = Object.values(bones).filter((b) => b.name.startsWith('sway')).map((bone, i) => ({ bone, ax: 0, az: 0, vx: 0, vz: 0, phase: i * 1.7, gain: bone.name.includes('soft') ? 1.6 : 1 }))
 
-  const phase = { chrollo: 0, kuroko: 1.3, ichigo: 2.6, anya: 3.9, vazira: 5.2 }[id]
+  const phase = { chrollo: 0, kuroko: 1.3, ichigo: 2.6, anya: 3.9 }[id]
   let wave = 0
   let cheer = 0
   let nod = 0
@@ -381,7 +328,6 @@ export async function createChibi(id: CompanionId, reducedMotion = false, lite =
   const propRest = bones.prop?.position.clone()
   const ctx: ActCtx = {
     bones,
-    showFlash: () => show('camera_flash', true),
     add: (name, x, y, z) => {
       const b = bones[name]
       if (b) { b.rotation.x += x; b.rotation.y += y; b.rotation.z += z }
@@ -449,11 +395,6 @@ export async function createChibi(id: CompanionId, reducedMotion = false, lite =
     bones.chest?.scale.set(1 + breath * 0.008, 1 + breath * 0.006, 1 + breath * 0.014)
     rot('spine', Math.sin(time * 0.6) * 0.012 - cheerK * 0.08 + slumpK * 0.12 + doze * 0.05, 0, Math.sin(time * 0.85) * 0.014)
     rot('hips', 0, 0, -Math.sin(time * 0.85) * 0.01)
-    if (id === 'vazira') {
-      rot('root')
-      rot('chest')
-      show('camera_flash', false)
-    }
 
     // jumps: three bounces for a celebration, a little hop for a greeting
     const bounce = cheer > 0 ? Math.abs(Math.sin(cheerPos * Math.PI * 3)) * 0.42 * cheerK : wave > 0 ? Math.sin(Math.min(1, wavePos * 3.2) * Math.PI) * 0.14 : nod > 0 ? Math.sin(Math.min(1, nodPos * 2.6) * Math.PI) * 0.1 : 0
