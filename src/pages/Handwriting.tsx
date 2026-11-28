@@ -71,7 +71,10 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
 
   function score(mistakes: number, hinted: boolean) {
     if (completed.current || resolved.current) return
-    if (deadline && performance.now() >= deadline) return finish()
+    if (deadline && performance.now() >= deadline) {
+      setSeconds(0)
+      return finish()
+    }
     resolved.current = true
     const ok = mistakes === 0 && !hinted
     totals.current.total++
@@ -130,15 +133,21 @@ function StrokePad({ char, speed, onReady, onComplete, onSkip, children }: {
   const [total, setTotal] = useState(0)
   const [current, setCurrent] = useState(0)
   const [feedback, setFeedback] = useState<ReturnType<typeof strokeFeedback> | null>(null)
+  const [wrongPath, setWrongPath] = useState('')
   const [failed, setFailed] = useState(false)
   return (
     <div className="grid items-start gap-5 sm:grid-cols-[auto_1fr]">
       <div className={`writer-pad mx-auto rounded-2xl border-2 bg-paper p-1 ${feedback ? 'border-wrong' : 'border-paper-3'}`}>
-        <HanziWriterBox ref={writer} char={char} mode="quiz" showOutline={!speed} size={size}
-          onReady={(count) => { setTotal(count); onReady() }} onError={() => setFailed(true)}
-          onMistake={(stroke) => setFeedback(strokeFeedback(stroke))}
-          onCorrectStroke={(stroke) => { setCurrent(stroke.strokeNum + 1); setFeedback(null) }}
-          onQuizComplete={(mistakes) => onComplete(mistakes, hinted.current)} />
+        <div className="relative" onPointerDown={() => setWrongPath('')}>
+          <HanziWriterBox ref={writer} char={char} mode="quiz" showOutline={!speed} size={size}
+            onReady={(count) => { setTotal(count); onReady() }} onError={() => setFailed(true)}
+            onMistake={(stroke) => { setFeedback(strokeFeedback(stroke)); setWrongPath(stroke.drawnPath.pathString) }}
+            onCorrectStroke={(stroke) => { setCurrent(stroke.strokeNum + 1); setFeedback(null); setWrongPath('') }}
+            onQuizComplete={(mistakes) => onComplete(mistakes, hinted.current)} />
+          {wrongPath && <svg aria-hidden="true" width={size} height={size} className="pointer-events-none absolute inset-0">
+            <path d={wrongPath} fill="none" stroke="#e5484d" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="6 5" />
+          </svg>}
+        </div>
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">{children}</div>

@@ -3,7 +3,12 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 
 export type HanziWriterHandle = { animate: () => void; quiz: () => void; demo: () => void; hint: (stroke: number) => void }
 
-type StrokeAttempt = { isBackwards: boolean; strokeNum: number; mistakesOnStroke: number; strokesRemaining: number }
+type StrokeAttempt = {
+  isBackwards: boolean
+  strokeNum: number
+  mistakesOnStroke: number
+  drawnPath: { pathString: string }
+}
 
 type Props = {
   char: string

@@ -1,8 +1,9 @@
-import { allWords } from '../data/curriculum'
+import { wordsByLevel } from '../data/curriculum'
 import type { Word } from '../data/types'
 
 export function handwritingDeck(words: Word[], limit = 8) {
-  const sources = words.length ? words : allWords.filter((word) => ['一', '人', '大', '中', '你'].includes(word.hanzi))
+  if (limit <= 0) return []
+  const sources = words.length ? words : wordsByLevel[1].filter((word) => ['一', '人', '大', '中', '你'].includes(word.hanzi))
   const deck = new Map<string, Word>()
   for (const word of sources) {
     for (const char of word.hanzi) {
