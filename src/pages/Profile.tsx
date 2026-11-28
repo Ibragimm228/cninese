@@ -101,6 +101,8 @@ export default function Profile() {
             ))}
           </div>
           <Toggle label="Звуковые эффекты" value={s.settings.sound} onChange={(v) => s.setSettings({ sound: v })} />
+          <Toggle label="Вибрация при ответе" value={s.settings.haptics ?? true} onChange={(v) => s.setSettings({ haptics: v })} />
+          <p className="mt-2 text-xs text-ink-soft">Звук и вибрация ответов отключаются при системном уменьшении движения.</p>
           <Toggle label="Показывать пиньинь" value={s.settings.showPinyin} onChange={(v) => s.setSettings({ showPinyin: v })} />
           <label className="mt-5 block text-sm font-semibold text-ink-soft">Скорость озвучки: {s.settings.speechRate.toFixed(2)}×</label>
           <input type="range" min={0.5} max={1.2} step={0.05} value={s.settings.speechRate} onChange={(e) => s.setSettings({ speechRate: Number(e.target.value) })} className="mt-2 w-full accent-red" />
@@ -147,7 +149,7 @@ export default function Profile() {
 
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button onClick={() => onChange(!value)} className="mt-5 flex w-full items-center justify-between" role="switch" aria-checked={value}>
+    <button onClick={() => onChange(!value)} className="layout-target mt-3 flex w-full items-center justify-between gap-3 text-left" role="switch" aria-checked={value}>
       <span className="font-semibold">{label}</span>
       <span className={clsx('relative h-7 w-12 rounded-full transition-colors', value ? 'bg-jade' : 'bg-paper-3')}>
         <motion.span layout className="absolute top-1 size-5 rounded-full bg-card shadow" style={{ left: value ? 24 : 4 }} />

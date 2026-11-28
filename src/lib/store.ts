@@ -17,6 +17,7 @@ export type LessonRecord = { times: number; bestAccuracy: number; lastAt: number
 
 export type Settings = {
   sound: boolean
+  haptics?: boolean
   showPinyin: boolean
   speechRate: number
 }
@@ -122,7 +123,7 @@ const initial: AppState = {
   achievements: {},
   toneAccuracy: {},
   characterAccuracy: {},
-  settings: { sound: true, showPinyin: true, speechRate: 0.85 },
+  settings: { sound: true, haptics: true, showPinyin: true, speechRate: 0.85 },
   stats: {
     lessonsCompleted: 0,
     perfectLessons: 0,

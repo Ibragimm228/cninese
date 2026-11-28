@@ -1,7 +1,7 @@
 import confetti from 'canvas-confetti'
 import clsx from 'clsx'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { CompanionCelebration, LessonBuddy, type LessonBuddyHandle } from '../components/Companion'
@@ -19,6 +19,8 @@ import { themedMotion } from '../lib/theme'
 import { useCourseLevel, useSavedCourse } from '../lib/useCourse'
 
 const PRAISE = ['Отлично!', 'Верно!', 'Великолепно!', '太棒了！', 'Так держать!', 'Супер!', '很好！']
+
+const focusPanel = (node: HTMLElement | null) => node?.focus({ preventScroll: true })
 
 export function LessonRoute() {
   const { id = '' } = useParams()
@@ -104,6 +106,7 @@ function LessonPlayer({
   const [praise, setPraise] = useState(PRAISE[0])
   const start = useRef(Date.now())
   const buddy = useRef<LessonBuddyHandle>(null)
+  const primaryAction = useRef<HTMLButtonElement>(null)
   const [elapsed, setElapsed] = useState(0)
 
   const ex = queue[idx]
@@ -178,17 +181,9 @@ function LessonPlayer({
     }
   }, [pending, ex, next, combo, practice, loseHeart, recordWord])
 
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || phase !== 'play' || confirmExit || outOfHearts) return
-      if ((e.target as HTMLElement)?.tagName === 'BUTTON') return
-      e.preventDefault()
-      if (checked) next()
-      else check()
-    }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [checked, next, check, phase, confirmExit, outOfHearts])
+  useLayoutEffect(() => {
+    if (checked && !outOfHearts && !confirmExit) primaryAction.current?.focus()
+  }, [checked, outOfHearts, confirmExit])
 
   if (!queue.length)
     return (
@@ -284,12 +279,17 @@ function LessonPlayer({
         <AnimatePresence mode="wait">
           <motion.div
             key={ex.key}
+            ref={focusPanel}
+            tabIndex={-1}
+            className="lesson-question"
             initial={panel?.enter ?? { opacity: 0, x: 40 }}
             animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
             exit={panel ? { opacity: 0, transition: { duration: reduceMotion ? 0 : .12 } } : { opacity: 0, x: -40 }}
             transition={panel?.transition ?? { duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           >
-            <ExerciseView ex={ex} locked={!!checked} onChange={onChange} />
+            <fieldset disabled={!!checked} className="min-w-0">
+              <ExerciseView ex={ex} locked={!!checked} onChange={onChange} />
+            </fieldset>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -309,6 +309,7 @@ function LessonPlayer({
             {checked ? (
               <motion.div
                 key="fb"
+                role="status"
                 initial={panel ? { opacity: 0, y: panel.enter.y } : { opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={panel?.transition}
@@ -333,7 +334,7 @@ function LessonPlayer({
                 </div>
               </motion.div>
             ) : (
-              <motion.div key="skip" className="hidden md:block">
+              <motion.div key="skip">
                 {!isIntro && ex.type !== 'match' && ex.type !== 'write' && (
                   <Button variant="ghost" onClick={() => check({ ok: false, solution: solutionOf(ex) })}>
                     Не знаю
@@ -343,19 +344,20 @@ function LessonPlayer({
             )}
           </AnimatePresence>
           <Button
+            ref={primaryAction}
             variant={checked ? (checked.ok ? 'jade' : 'wrong') : isIntro ? 'sky' : 'jade'}
             disabled={!checked && !pending}
             onClick={() => (checked ? next() : check())}
             className="w-full md:w-48"
           >
-            {checked ? 'Продолжить' : isIntro ? 'Далее' : 'Проверить'}
+            {checked ? 'Продолжить' : isIntro || pending?.skipped ? 'Далее' : 'Проверить'}
           </Button>
         </div>
       </footer>
 
       <AnimatePresence>
         {confirmExit && (
-          <Modal onClose={() => setConfirmExit(false)}>
+          <Modal label="Подтверждение выхода" onClose={() => setConfirmExit(false)}>
             <p className="font-brush text-7xl text-red">等等</p>
             <h3 className="mt-2 font-display text-2xl font-bold">Подожди, не уходи!</h3>
             <p className="mt-2 text-ink-soft">Если выйдешь сейчас, прогресс урока будет потерян.</p>
@@ -368,7 +370,7 @@ function LessonPlayer({
           </Modal>
         )}
         {outOfHearts && (
-          <Modal>
+          <Modal label="Сердца закончились">
             <div className="flex justify-center gap-1">
               {Array.from({ length: MAX_HEARTS }).map((_, i) => (
                 <HeartIcon key={i} size={36} empty />
@@ -410,17 +412,26 @@ function solutionOf(ex: Exercise): string {
   }
 }
 
-function Modal({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
+function Modal({ children, label, onClose }: { children: React.ReactNode; label: string; onClose?: () => void }) {
   const theme = useApp((s) => s.theme)
   const panel = themedMotion(theme, useReducedMotion())
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const node = dialog.current
+    node?.showModal()
+    return () => node?.close()
+  }, [])
   return (
-    <motion.div
-      className={clsx('fixed inset-0 z-50 grid place-items-end bg-ink/50 md:place-items-center', !panel && 'backdrop-blur-sm')}
+    <motion.dialog
+      ref={dialog}
+      aria-label={label}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none place-items-end bg-ink/50 text-ink open:grid md:place-items-center"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={panel?.transition}
-      onClick={onClose}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose?.() }}
+      onCancel={(event) => { event.preventDefault(); onClose?.() }}
     >
       <motion.div
         initial={panel?.enter ?? { y: 60 }}
@@ -428,11 +439,10 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose?: () 
         exit={panel?.enter ?? { y: 60 }}
         transition={panel?.transition ?? { type: 'spring', damping: 24, stiffness: 280 }}
         className="w-full max-w-md rounded-t-[32px] bg-paper p-8 text-center md:rounded-[32px]"
-        onClick={(e) => e.stopPropagation()}
       >
         {children}
       </motion.div>
-    </motion.div>
+    </motion.dialog>
   )
 }
 
@@ -454,14 +464,6 @@ function Results({
   const streak = useApp((s) => s.streak)
   const theme = useApp((s) => s.theme)
   const panel = themedMotion(theme, useReducedMotion())
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || (e.target as Element | null)?.closest?.('button, a, [role="dialog"]')) return
-      onNext()
-    }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onNext])
   const mm = Math.floor(seconds / 60)
   const ss = String(seconds % 60).padStart(2, '0')
   const acc = Math.round(accuracy * 100)
@@ -479,7 +481,7 @@ function Results({
               <span className="absolute inset-0 -z-10 m-auto size-48 rounded-full bg-gold/30 blur-2xl" />
               <span className="font-brush text-[140px] leading-none text-red md:text-[180px]">棒</span>
             </motion.div>
-            <motion.h1 initial={panel ? false : { y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 }} className="mt-2 font-display text-3xl font-bold md:text-4xl">
+            <motion.h1 ref={focusPanel} tabIndex={-1} initial={panel ? false : { y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 }} className="mt-2 font-display text-3xl font-bold md:text-4xl">
               {acc === 100 ? 'Идеально! Без ошибок' : 'Урок пройден!'}
             </motion.h1>
             <p className="mt-2 text-ink-soft">bàng — «отлично, класс!»</p>
@@ -519,13 +521,13 @@ function Results({
             <motion.p initial={panel ? false : { scale: 2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', damping: 10 }} className="font-display text-8xl font-black text-[#f08a00]">
               {streak}
             </motion.p>
-            <h2 className="font-display text-2xl font-bold">{streak === 1 ? 'Серия началась!' : 'дней подряд!'}</h2>
+            <h2 ref={focusPanel} tabIndex={-1} className="font-display text-2xl font-bold">{streak === 1 ? 'Серия началась!' : 'дней подряд!'}</h2>
             <p className="mt-2 max-w-sm text-ink-soft">Занимайся каждый день, чтобы серия не прервалась. Даже 5 минут в день творят чудеса.</p>
           </motion.div>
         )}
         {phase === 'achievements' && (
           <motion.div key="a" initial={panel?.enter ?? { opacity: 0 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={panel?.transition} className="flex flex-1 flex-col items-center justify-center text-center">
-            <p className="font-display text-xs font-bold uppercase tracking-[0.3em] text-red">Новое достижение</p>
+            <h2 ref={focusPanel} tabIndex={-1} className="font-display text-xs font-bold uppercase tracking-[0.3em] text-red">Новое достижение</h2>
             <div className="mt-6 flex flex-wrap justify-center gap-4">
               {outcome.newAchievements.map((id, i) => {
                 const a = achievements.find((x) => x.id === id)!

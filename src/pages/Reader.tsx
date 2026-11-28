@@ -10,6 +10,7 @@ import { stories, type Story } from '../data/stories'
 import type { Word } from '../data/types'
 import { isStoryWord, loadReaderCourses, readerCoursesReady, storyGlossary, storyText, storyTokens } from '../lib/reader'
 import { hasChineseVoice, onVoicesChanged, speak } from '../lib/speech'
+import { sfx } from '../lib/sounds'
 import { STORY_XP, useApp } from '../lib/store'
 
 export default function Reader() {
@@ -129,7 +130,11 @@ function StoryReader({ story }: { story: Story }) {
             <h2 className="mb-4 font-display text-xl font-bold">{question.prompt}</h2>
             <div className="grid gap-2">
               {question.options.map((option, index) => (
-                <button key={option} type="button" aria-pressed={answer === index} disabled={answer === question.answer} onClick={() => setAnswer(index)}
+                <button key={option} type="button" aria-pressed={answer === index} disabled={answer === question.answer} onClick={() => {
+                  setAnswer(index)
+                  if (index === question.answer) sfx.correct()
+                  else sfx.wrong()
+                }}
                   className={clsx('min-h-11 rounded-xl border-2 px-3 py-2 text-left font-semibold', answer === index
                     ? answer === question.answer ? 'border-jade bg-jade-soft' : 'border-wrong bg-card'
                     : 'border-paper-3 bg-paper hover:border-ink')}>

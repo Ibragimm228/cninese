@@ -33,6 +33,7 @@ const { CHEST_GEMS, nextLeagueTier, settleLocalLeague } = await vite.ssrLoadModu
 const { activityWeeks } = await vite.ssrLoadModule('/src/lib/stats.ts')
 const { wordDrill } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { reminderDue } = await vite.ssrLoadModule('/src/lib/pwa.ts')
+const { feedbackAllowed } = await vite.ssrLoadModule('/src/lib/sounds.ts')
 
 test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
   assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)
@@ -158,4 +159,10 @@ test('a local reminder only fires at its opted-in time and once per date', () =>
   assert.equal(reminderDue(now, '19:01', null), false)
   assert.equal(reminderDue(now, '19:00', null), true)
   assert.equal(reminderDue(now, '19:00', now.toDateString()), false)
+})
+
+test('answer feedback respects each setting and reduced motion', () => {
+  assert.equal(feedbackAllowed(true, false), true)
+  assert.equal(feedbackAllowed(false, false), false)
+  assert.equal(feedbackAllowed(true, true), false)
 })
