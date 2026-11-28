@@ -2,6 +2,7 @@
 
 mod exam;
 mod login_limit;
+mod motivation;
 mod validate;
 
 use std::{
@@ -195,18 +196,12 @@ async fn get_progress(State(db): State<Db>, headers: HeaderMap) -> Result<Json<V
 #[derive(Deserialize)]
 struct Snapshot {
     state: Value,
-    /// day keys of the client's current week, Monday first
-    week: Vec<String>,
     /// `updatedAt` of the copy this device last saw; 0 when it has seen none
     #[serde(default)]
     base: i64,
 }
 
 async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(s): Json<Snapshot>) -> Result<Json<Value>, ApiError> {
-    if s.week.len() != 7 {
-        return Err(bad("week: expected seven day keys"));
-    }
-    let summary = validate::check(&s.state, &s.week).map_err(bad)?;
     let text = s.state.to_string();
     if text.len() > validate::MAX_SNAPSHOT_BYTES {
         return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "snapshot is too large".into()));
@@ -215,21 +210,23 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(s): Json<Sn
     let mut db = db.lock().unwrap();
     let user = user_of(&db, &headers)?;
     let tx = db.transaction()?;
+    let week = motivation::current_week(&tx, now)?;
+    let today: String = tx.query_row("SELECT date(?1, 'unixepoch')", [now / 1000], |row| row.get(0))?;
+    let elapsed: Vec<String> = week.iter().take_while(|day| *day <= &today).cloned().collect();
+    let summary = validate::check(&s.state, &elapsed).map_err(bad)?;
     let stored: Option<i64> = tx.query_row("SELECT updated_at FROM progress WHERE user_id = ?1", [user], |r| r.get(0)).optional()?;
     if stored.is_some_and(|at| at != s.base) {
         return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));
     }
+    let updated_at = now.max(stored.unwrap_or(0) + 1);
     tx.execute(
         "INSERT INTO progress (user_id, state, xp, streak, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(user_id) DO UPDATE SET state = ?2, xp = ?3, streak = ?4, updated_at = ?5",
-        params![user, text, summary.xp, summary.streak, now],
+        params![user, text, summary.xp, summary.streak, updated_at],
     )?;
-    tx.execute(
-        "INSERT INTO league (user_id, week, xp) VALUES (?1, ?2, ?3) ON CONFLICT(user_id, week) DO UPDATE SET xp = ?3",
-        params![user, s.week[0], summary.week_xp],
-    )?;
+    motivation::record_week(&tx, user, &week[0], summary.week_xp)?;
     tx.commit()?;
-    Ok(Json(json!({ "updatedAt": now })))
+    Ok(Json(json!({ "updatedAt": updated_at })))
 }
 
 #[derive(Deserialize)]
@@ -256,6 +253,7 @@ async fn main() {
     migrate(&conn).expect("migrate database");
     exam::migrate(&conn).expect("migrate exam history");
     login_limit::migrate(&conn).expect("migrate login limits");
+    motivation::migrate(&conn).expect("migrate motivation");
     let trusted_proxies = match std::env::var("TRUSTED_PROXY") {
         Ok(value) if !value.trim().is_empty() => value.split(',')
             .map(|ip| ip.trim().parse::<IpAddr>().map(|ip| ip.to_canonical()))
@@ -270,6 +268,9 @@ async fn main() {
         .route("/api/logout", post(logout))
         .route("/api/progress", get(get_progress).put(put_progress))
         .route("/api/league", get(league))
+        .route("/api/league/weekly", get(motivation::weekly))
+        .route("/api/quests", get(motivation::quests))
+        .route("/api/chest/claim", post(motivation::chest))
         .route("/api/exam", get(exam::history).post(exam::record))
         .layer(Extension(login_limit::TrustedProxies(trusted_proxies)))
         .layer(RequestBodyLimitLayer::new(validate::MAX_SNAPSHOT_BYTES + 4096))

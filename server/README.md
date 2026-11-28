@@ -16,10 +16,31 @@ The C++ pitch tracker lives in `native/pitch.cpp`; `native/build.sh` rebuilds `p
 
 `POST /api/exam` records a client-scored mock exam (`{"level":3,"score":180}`).
 `GET /api/exam` returns the signed-in user's latest 100 results, newest first.
-Both require a bearer token. Levels 1 and 2 accept 0–200; level 3 accepts 0–300.
+Both require a bearer token. Levels 1 and 2 accept 0–200; levels 3–6 accept 0–300.
 Login limits attempts by client IP and username; a successful login clears that
 pair's counter. By default the server uses the TCP peer IP and ignores
 `X-Forwarded-For`. Behind a reverse proxy, set `TRUSTED_PROXY` to the proxy's
 IP (or a comma-separated list of proxy IPs). Each trusted proxy must append its
 peer IP to `X-Forwarded-For` or overwrite the header with the verified client IP.
 The server reads the chain from right to left and uses the first untrusted IP.
+
+## Motivation API
+
+All three endpoints require a bearer token:
+
+- `GET /api/quests?offset=180` reads today's verified snapshot progress. `offset` is minutes east of UTC.
+- `POST /api/chest/claim` with `{"day":"YYYY-MM-DD","offset":180}` checks the server-derived date, at least 30 XP and a course lesson on that date. The server awards 40 crystals in one transaction, once per user and date. The server validates submitted progress for shape and plausibility; learning takes place on the client and does not have server-verified answers.
+- `GET /api/league/weekly` returns the current Monday-based UTC week, tier, movement and standings (top 50 and the caller's actual rank). The server derives weekly scores from validated daily XP in synced snapshots. The top five of a tier move up and the bottom three move down (promotion wins if the groups overlap); inactive weeks do not count.
+
+## Deploy on Fly.io (optional)
+
+Run these steps yourself from `server/`. Choose a globally unique app name and use it for `<app>` below. Install and authenticate the Fly CLI before starting.
+
+```sh
+fly apps create <app>
+fly volumes create moli_data --app <app> --region ams --size 1
+fly deploy --app <app> --config fly.toml --ha=false
+curl --fail https://<app>.fly.dev/api/health
+```
+
+Keep **one Machine** mounted to the SQLite volume; do not horizontally scale this configuration. Back up the volume/database before upgrades. For the frontend set `VITE_API_URL=https://<app>.fly.dev` and rebuild it. Do not set `TRUSTED_PROXY` without independently verifying the relevant proxy addresses and forwarding behavior.

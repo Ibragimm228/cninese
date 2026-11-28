@@ -2,10 +2,9 @@ import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { PageHeader } from '../components/AppShell'
 import { RightRail } from '../components/RightRail'
-import { addDays } from '../lib/date'
-import { leagueTiers, localLeague, nextLeagueTier, weekStart } from '../lib/motivation'
+import { leagueTiers, localLeague, weekStart } from '../lib/motivation'
 import { useApp } from '../lib/store'
-import { leagueTable, session, syncAvailable, type LeagueRow } from '../lib/sync'
+import { leagueTable, session, syncAvailable, type WeeklyLeague } from '../lib/sync'
 import { useEffect, useState } from 'react'
 
 export default function League() {
@@ -13,7 +12,7 @@ export default function League() {
   const start = weekStart()
   const elapsed = Math.round((Date.now() - new Date(start + 'T00:00:00').getTime()) / 86400000 * 10) / 10
   const signedIn = syncAvailable && !!session()
-  const [live, setLive] = useState<{ rows: LeagueRow[]; tier: number } | null>(null)
+  const [live, setLive] = useState<WeeklyLeague | null>(null)
   const [failed, setFailed] = useState(false)
   const settleLeague = s.settleLeague
   useEffect(() => {
@@ -22,17 +21,15 @@ export default function League() {
       return
     }
     let cancelled = false
-    Promise.all([leagueTable(start), leagueTable(addDays(start, -7))]).then(([rows, previous]) => {
-      const rank = previous.findIndex((row) => row.me)
-      const tier = rank < 0 ? 1 : nextLeagueTier(1, rank + 1, previous.length, previous[rank].xp)
-      if (!cancelled) setLive({ rows, tier })
+    leagueTable().then((league) => {
+      if (!cancelled) setLive(league)
     }).catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
   }, [signedIn, start, settleLeague])
-  const rows = signedIn ? live?.rows ?? [] : localLeague(s, start, Math.min(7, elapsed + 0.3))
+  const rows = signedIn ? live?.rows ?? [] : localLeague(s, start, Math.min(7, elapsed + 0.3)).map((row, index) => ({ ...row, rank: index + 1 }))
   const tier = signedIn ? live?.tier ?? 1 : s.localLeague.tier
-  const movement = signedIn ? tier - 1 : s.localLeague.movement
-  const daysLeft = 7 - ((new Date().getDay() + 6) % 7)
+  const movement = signedIn ? live?.movement ?? 0 : s.localLeague.movement
+  const daysLeft = 7 - (((signedIn ? new Date().getUTCDay() : new Date().getDay()) + 6) % 7)
 
   return (
     <div className="layout-page layout-with-rail">
@@ -53,13 +50,13 @@ export default function League() {
         <ol className="league-list overflow-hidden rounded-3xl border-2 border-paper-3 bg-card">
           {rows.map((r, i) => (
             <motion.li
-              key={r.name}
+              key={r.rank}
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: i * 0.03 }}
               className={clsx('flex items-center gap-4 border-b-2 border-paper-2 px-5 py-3.5 last:border-0', r.me && 'bg-sky-soft', i === 5 && 'border-b-jade')}
             >
-              <span className={clsx('w-7 text-center font-display font-bold', i < 3 ? 'text-gold' : 'text-ink-soft')}>{i + 1}</span>
+              <span className={clsx('w-7 text-center font-display font-bold', i < 3 ? 'text-gold' : 'text-ink-soft')}>{r.rank}</span>
               <span className={clsx('grid size-10 place-items-center rounded-full font-display font-bold text-white')} style={{ background: r.me ? '#3d7bf7' : ['#e63b2e', '#22a06b', '#8b5cf6', '#f2b33d', '#ec4899', '#0ea5a4'][i % 6] }}>
                 {r.name[0]}
               </span>
