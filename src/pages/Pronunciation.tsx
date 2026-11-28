@@ -7,7 +7,7 @@ import { pronunciation } from '../data/pronunciation'
 import type { HskLevel } from '../data/types'
 import { toneOf } from '../lib/pinyin'
 import { recordPitch, referenceContour } from '../lib/pitch'
-import { scorePhrase } from '../lib/pronunciation'
+import { pronunciationReviews, scorePhrase } from '../lib/pronunciation'
 import { speak } from '../lib/speech'
 import { useApp } from '../lib/store'
 
@@ -75,12 +75,12 @@ function PitchSession({ level }: { level: HskLevel }) {
     if (recording) return
     if (clear && !saved && result) {
       const store = useApp.getState()
-      const hits = result.filter((item, i) => item.result?.best === toneOf(syllables[i]) && item.result.score >= 65).length
-      for (const text of drill.words) {
+      const hits = result.map((item, i) => item.result?.best === toneOf(syllables[i]) && item.result.score >= 65)
+      for (const { word: text, ok } of pronunciationReviews(drill.hanzi, drill.words, hits)) {
         const word = wordByHanzi.get(text)
-        if (word) store.recordWord(word.id, hits === syllables.length)
+        if (word) store.recordWord(word.id, ok)
       }
-      store.addStat('tonesCorrect', hits)
+      store.addStat('tonesCorrect', hits.filter(Boolean).length)
     }
     if (index === drills.length - 1) {
       setSaved(true)

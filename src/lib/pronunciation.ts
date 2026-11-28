@@ -1,6 +1,19 @@
 import { toneOf } from './pinyin'
 import { contour, scoreContour, type PitchFrame } from './pitch'
 
+export function pronunciationReviews(hanzi: string, words: string[], hits: boolean[]) {
+  let cursor = 0
+  return words.flatMap((word) => {
+    const start = hanzi.indexOf(word, cursor)
+    if (start < 0) return []
+    cursor = start + word.length
+    const first = [...hanzi.slice(0, start)].length
+    const length = [...word].length
+    const scores = hits.slice(first, first + length)
+    return [{ word, ok: scores.length === length && scores.every(Boolean) }]
+  })
+}
+
 export function scorePhrase(frames: PitchFrame[], syllables: string[]) {
   if (!syllables.length) return []
   const voiced = frames.filter((f) => f.hz !== null)

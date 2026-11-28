@@ -17,7 +17,14 @@ const { handwritingDeck, strokeFeedback } = await vite.ssrLoadModule('/src/lib/h
 const { dialogues, dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const { companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { pronunciation } = await vite.ssrLoadModule('/src/data/pronunciation.ts')
-const { scorePhrase } = await vite.ssrLoadModule('/src/lib/pronunciation.ts')
+const { pronunciationReviews, scorePhrase } = await vite.ssrLoadModule('/src/lib/pronunciation.ts')
+
+test('pronunciation reviews grade only the syllables of each word', () => {
+  assert.deepEqual(pronunciationReviews('准备考试', ['准备', '考试'], [true, false, true, true]), [
+    { word: '准备', ok: false }, { word: '考试', ok: true },
+  ])
+  assert.deepEqual(pronunciationReviews('喝茶', ['茶'], [false, true]), [{ word: '茶', ok: true }])
+})
 
 test('handwriting selects unique Han characters from learned HSK 1–3 words and has a starter deck', () => {
   const words = ['中国', '游泳', '图书馆'].map((hanzi, i) => wordsByLevel[i + 1].find((word) => word.hanzi === hanzi))
