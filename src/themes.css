@@ -155,7 +155,6 @@ html[data-theme="manga"] .studio-label { font-family: var(--font-sans); letter-s
 .theme-fab { position: fixed; z-index: 45; right: max(.75rem, env(safe-area-inset-right)); bottom: calc(.75rem + env(safe-area-inset-bottom)); display: grid; width: var(--target-size); aspect-ratio: 1; place-items: center; border-radius: 50%; background: conic-gradient(from 210deg, #bf2d22, #edf480, #5eead4, #a78bfa, #ff3d8b, #bf2d22); box-shadow: 0 8px 24px #0004; transition: transform .45s var(--ease-out-expo); }
 body:has(.app-shell) .theme-fab { inset-block: .625rem auto; }
 body:has(.lesson-session) .theme-fab { position: absolute; inset-block: .5rem auto; }
-.lesson-header { padding-inline-end: calc(var(--layout-gutter) + var(--target-size) + .5rem); }
 @media (min-width: 768px) { body:has(.lesson-session) .theme-fab { inset-block-start: 1rem; } }
 .theme-fab::before { content: ""; position: absolute; inset: 3px; border-radius: 50% !important; background: var(--color-paper); }
 .theme-fab span { position: relative; color: var(--color-ink); font: 900 1.15rem var(--font-hanzi); }
