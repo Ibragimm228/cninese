@@ -1,18 +1,36 @@
 import { wordsByLevel } from '../data/curriculum'
 import type { Word } from '../data/types'
 
+type Card = { char: string; word: Word }
+const hanCharacters = (word: Word) => [...word.hanzi].filter((char) => /^\p{Script=Han}$/u.test(char))
+
 export function handwritingDeck(words: Word[], limit = 8) {
   if (limit <= 0) return []
   const sources = words.length ? words : wordsByLevel[1].filter((word) => ['一', '人', '大', '中', '你'].includes(word.hanzi))
-  const deck = new Map<string, Word>()
+  const seen = new Set<string>()
+  const deck: Card[] = []
   for (const word of sources) {
-    for (const char of word.hanzi) {
-      if (/^\p{Script=Han}$/u.test(char) && !deck.has(char)) deck.set(char, word)
-      if (deck.size === limit) break
+    const chars = hanCharacters(word).filter((char) => !seen.has(char))
+    for (const char of chars) {
+      deck.push({ char, word })
+      seen.add(char)
+      if (deck.length === limit) return deck
     }
-    if (deck.size === limit) break
   }
-  return Array.from(deck, ([char, word]) => ({ char, word }))
+  return deck
+}
+
+export function handwritingReviews(deck: Card[], attempts: ReadonlyMap<number, boolean>) {
+  const words = new Map<string, { expected: number; attempts: number; ok: boolean }>()
+  deck.forEach(({ word }, index) => {
+    const ok = attempts.get(index)
+    if (ok === undefined) return
+    const review = words.get(word.id) ?? { expected: hanCharacters(word).length, attempts: 0, ok: true }
+    review.attempts++
+    review.ok &&= ok
+    words.set(word.id, review)
+  })
+  return [...words].flatMap(([id, review]) => review.attempts === review.expected ? [{ id, ok: review.ok }] : [])
 }
 
 export function strokeFeedback(stroke: { isBackwards: boolean; strokeNum: number; mistakesOnStroke: number }) {

@@ -4,7 +4,7 @@ import { Button } from '../components/Button'
 import { HanziWriterBox, type HanziWriterHandle } from '../components/HanziWriterBox'
 import { SpeakButton } from '../components/SpeakButton'
 import { shuffle } from '../lib/exercises'
-import { handwritingDeck, strokeFeedback } from '../lib/handwriting'
+import { handwritingDeck, handwritingReviews, strokeFeedback } from '../lib/handwriting'
 import { learnedWords } from '../lib/progress'
 import { useApp } from '../lib/store'
 
@@ -40,7 +40,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
   const [xp, setXp] = useState(0)
   const start = useRef(performance.now())
   const totals = useRef({ correct: 0, total: 0 })
-  const reviews = useRef(new Map<string, boolean>())
+  const attempts = useRef(new Map<number, boolean>())
   const completed = useRef(false)
   const resolved = useRef(false)
   const { char, word } = deck[index]
@@ -52,7 +52,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
     const points = correct * 2
     if (total) {
       const store = useApp.getState()
-      for (const [id, ok] of reviews.current) store.recordWord(id, ok)
+      for (const { id, ok } of handwritingReviews(deck, attempts.current)) store.recordWord(id, ok)
       store.completeLesson({ xp: points, correct, total, seconds: Math.round((performance.now() - start.current) / 1000) })
     }
     setXp(points)
@@ -79,7 +79,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
     const ok = mistakes === 0 && !hinted
     totals.current.total++
     if (ok) totals.current.correct++
-    reviews.current.set(word.id, (reviews.current.get(word.id) ?? true) && ok)
+    attempts.current.set(index, ok)
     useApp.getState().addStat('charsWritten')
     setAttempt({ mistakes, hinted })
   }
@@ -104,7 +104,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
         <span>Иероглиф {index + 1} из {deck.length}</span>
         {speed && <span className="tabular-nums">{seconds} сек</span>}
       </header>
-      <StrokePad key={char} char={char} speed={speed} onReady={() => {
+      <StrokePad key={index} char={char} speed={speed} onReady={() => {
         if (speed) setDeadline((current) => current ?? performance.now() + SPEED_SECONDS * 1000)
       }} onComplete={score} onSkip={next}>
         <div>

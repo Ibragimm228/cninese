@@ -13,7 +13,7 @@ const { allWords, allSentences, hskLevels, lessons, lessonById, sentenceById, to
   await vite.ssrLoadModule('/src/data/curriculum.ts')
 const { buildExam, examScale, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
 const { themedMotion } = await vite.ssrLoadModule('/src/lib/theme.ts')
-const { handwritingDeck, strokeFeedback } = await vite.ssrLoadModule('/src/lib/handwriting.ts')
+const { handwritingDeck, handwritingReviews, strokeFeedback } = await vite.ssrLoadModule('/src/lib/handwriting.ts')
 const { dialogues, dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const { companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { pronunciation } = await vite.ssrLoadModule('/src/data/pronunciation.ts')
@@ -34,6 +34,16 @@ test('handwriting selects unique Han characters from learned HSK 1–3 words and
   assert.ok(handwritingDeck([]).length > 0)
   assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: true, mistakesOnStroke: 1 }), { number: 1, backwards: true, showHint: false })
   assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: false, mistakesOnStroke: 2 }), { number: 1, backwards: false, showHint: true })
+})
+
+test('handwriting reviews only complete words, including repeated characters', () => {
+  const word = wordsByLevel[1].find((item) => item.hanzi === '谢谢')
+  const deck = handwritingDeck([word])
+  assert.deepEqual(deck.map(({ char }) => char), [...word.hanzi])
+  assert.deepEqual(handwritingReviews(deck, new Map([[0, true]])), [])
+  assert.deepEqual(handwritingReviews(handwritingDeck([word], 1), new Map([[0, true]])), [])
+  assert.deepEqual(handwritingReviews(deck, new Map([[0, true], [1, false]])), [{ id: word.id, ok: false }])
+  assert.deepEqual(handwritingReviews(deck, new Map([[0, true], [1, true]])), [{ id: word.id, ok: true }])
 })
 
 test('dialogues have three complete scenes per level, valid reply branches and localized companion reactions', () => {
