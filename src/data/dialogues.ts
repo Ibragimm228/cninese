@@ -25,6 +25,10 @@ export const dialogueReactions: Record<CompanionId, { right: Line; wrong: Line }
     right: say('太好了！', 'Tài hǎo le!', 'Ура, здорово!'),
     wrong: say('再试试吧！', 'Zài shìshi ba!', 'Давай ещё попробуем!'),
   },
+  vazira: {
+    right: say('太棒了！笑一个！', 'Tài bàng le! Xiào yí ge!', 'Отлично! Улыбнись!'),
+    wrong: say('没关系，我们再来一次。', 'Méi guānxi, wǒmen zài lái yí cì.', 'Ничего страшного, попробуем ещё раз.'),
+  },
 }
 
 export const dialogues: Dialogue[] = [

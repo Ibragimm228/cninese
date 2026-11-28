@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
 import { createServer } from 'vite'
 
@@ -25,6 +26,7 @@ after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
 const { dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
+const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const get = useApp.getState
 
 test('old saves keep their XP, streak and name and get the default companion', async () => {
@@ -59,4 +61,27 @@ test('selection persists independently and uses the existing lesson streak', asy
   assert.equal(second.streak, 1)
   assert.equal(second.goalReached, true)
   assert.equal(get().companionId, 'ichigo')
+})
+
+test('the original companion is selectable, has dialogue reactions and exports both rigged LODs', async () => {
+  get().setCompanion('vazira')
+  await useApp.persist.rehydrate()
+  assert.equal(companionFor(get().companionId).name, 'какашка')
+  assert.notDeepEqual(dialogueReactions.vazira, dialogueReactions.anya)
+  assert.ok(dialogueReactions.vazira.right.hanzi && dialogueReactions.vazira.wrong.pinyin)
+
+  const triangles = []
+  for (const suffix of ['', '-lite']) {
+    const file = await readFile(new URL(`../public/models/vazira${suffix}.glb`, import.meta.url))
+    assert.equal(file.toString('ascii', 0, 4), 'glTF')
+    const model = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+    for (const name of ['root', 'head', 'hand_L', 'hand_R', 'prop', 'camera_flash', 'eyes_happy', 'mouth_open']) {
+      assert.ok(model.nodes.some((node) => node.name === name), `${name} is present in vazira${suffix}`)
+    }
+    assert.ok(model.skins.length)
+    triangles.push(model.meshes.flatMap((mesh) => mesh.primitives)
+      .reduce((count, primitive) => count + model.accessors[primitive.indices].count / 3, 0))
+  }
+  assert.ok(triangles[0] >= 900000)
+  assert.ok(triangles[1] < triangles[0] / 3)
 })
