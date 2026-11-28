@@ -3,12 +3,13 @@ import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
 import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
-import { review, type WordProgress } from './srs'
+import { newProgress, review, type WordProgress } from './srs'
 import type { ThemeId } from './theme'
 
 export const MAX_HEARTS = 5
 const HEART_REGEN_MS = 20 * 60 * 1000
 export const REFILL_COST = 350
+export const STORY_XP = 15
 
 export type LessonRecord = { times: number; bestAccuracy: number; lastAt: number }
 
@@ -44,6 +45,7 @@ export type AppState = {
   hearts: number
   heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
+  stories: Record<string, true>
   words: Record<string, WordProgress>
   achievements: Record<string, number>
   settings: Settings
@@ -52,6 +54,7 @@ export type AppState = {
 
 export type LessonResult = {
   lessonId?: string
+  storyId?: string
   xp: number
   correct: number
   total: number
@@ -74,6 +77,8 @@ type Actions = {
   setTheme: (theme: ThemeId) => void
   setSettings: (s: Partial<Settings>) => void
   recordWord: (wordId: string, ok: boolean) => void
+  addReviewWord: (wordId: string) => void
+  completeStory: (storyId: string, seconds: number) => boolean
   loseHeart: () => void
   regenHearts: () => void
   refillHearts: () => boolean
@@ -100,6 +105,7 @@ const initial: AppState = {
   hearts: MAX_HEARTS,
   heartsUpdatedAt: Date.now(),
   lessons: {},
+  stories: {},
   words: {},
   achievements: {},
   settings: { sound: true, showPinyin: true, speechRate: 0.85 },
@@ -128,6 +134,8 @@ export const useApp = create<AppState & Actions>()(
       setCompanion: (companionId) => set({ companionId }),
       setTheme: (theme) => set({ theme }),
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
+      addReviewWord: (wordId) =>
+        set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
       recordWord: (wordId, ok) =>
         set((st) => ({
           words: { ...st.words, [wordId]: review(st.words[wordId], ok) },
@@ -176,6 +184,11 @@ export const useApp = create<AppState & Actions>()(
           set({ streak: 0 })
         }
       },
+      completeStory: (storyId, seconds) => {
+        if (get().stories[storyId]) return false
+        get().completeLesson({ storyId, xp: STORY_XP, correct: 0, total: 0, seconds })
+        return true
+      },
       completeLesson: (r) => {
         get().syncStreak()
         const st = get()
@@ -187,7 +200,7 @@ export const useApp = create<AppState & Actions>()(
         const goalReached = prevToday < st.dailyGoal && todayXp >= st.dailyGoal
         const accuracy = r.total ? r.correct / r.total : 1
         const perfect = r.total > 0 && r.correct === r.total
-        const gemsEarned = 5 + (perfect ? 10 : 0) + (goalReached ? 20 : 0)
+        const gemsEarned = (r.storyId ? 0 : 5 + (perfect ? 10 : 0)) + (goalReached ? 20 : 0)
         const lessons = { ...st.lessons }
         if (r.lessonId) {
           const prev = lessons[r.lessonId]
@@ -206,9 +219,10 @@ export const useApp = create<AppState & Actions>()(
           lastActiveDay: today,
           gems: st.gems + gemsEarned,
           lessons,
+          stories: r.storyId ? { ...st.stories, [r.storyId]: true } : st.stories,
           stats: {
             ...st.stats,
-            lessonsCompleted: st.stats.lessonsCompleted + 1,
+            lessonsCompleted: st.stats.lessonsCompleted + (r.storyId ? 0 : 1),
             perfectLessons: st.stats.perfectLessons + (perfect ? 1 : 0),
             secondsSpent: st.stats.secondsSpent + r.seconds,
           },

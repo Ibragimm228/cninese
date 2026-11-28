@@ -68,6 +68,7 @@ function CourseTrack({ level }: { level: HskLevel }) {
           <h2>HSK {level}</h2>
           <span>{completed} / {levelLessons.length} уроков</span>
         </div>
+        <Link className="layout-back mb-3 font-bold text-red" to={`/practice/reader?hsk=${level}`}>Чтение со спутниками →</Link>
         {isAdvanced(level) && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <label className="text-sm font-semibold">

@@ -211,7 +211,7 @@ export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
 export type PracticeMode = 'review' | 'mistakes' | 'listening' | 'writing' | 'sentences' | 'speaking'
 
 export function generatePractice(mode: PracticeMode, words: Word[], opts: GenOptions): Exercise[] {
-  const base = words.length >= 4 ? words : allWords.slice(0, 12)
+  const base = words.length ? words : allWords.slice(0, 12)
   const pick = sample(base, 10)
   const out: Exercise[] = []
   const knownHanzi = new Set(base.map((w) => w.hanzi))
@@ -251,7 +251,7 @@ export function generatePractice(mode: PracticeMode, words: Word[], opts: GenOpt
         else out.push(choice(w, i % 2 ? 'ru-zh' : 'zh-ru', base))
       })
       for (const w of pick.filter(isSingleSyllable).slice(0, 2)) out.push(tone(w))
-      out.push(match(pick.slice(0, 5)))
+      if (pick.length > 1) out.push(match(pick.slice(0, 5)))
       if (pick.length > 5) out.push(match(pick.slice(5, 10)))
       for (const s of sample(sentences, 2)) out.push(build(s, 'ru-zh'))
       return shuffle(out)

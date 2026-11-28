@@ -101,6 +101,16 @@ pub fn check(state: &Value, week: &[String]) -> Result<Summary, String> {
     if lessons.len() > MAX_LESSONS || lessons.iter().any(|(id, value)| !is_lesson_key(id) || !value.is_object()) {
         return Err("lessons: invalid lesson progress".into());
     }
+    if state.get("stories").is_some_and(|stories| {
+        stories.as_object().is_none_or(|stories| {
+            stories.len() > 1000 || stories.iter().any(|(id, value)| {
+                id.len() > 64 || !id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase()))
+                    || value.as_bool() != Some(true)
+            })
+        })
+    }) {
+        return Err("stories: invalid reader progress".into());
+    }
     Ok(Summary { xp, streak, week_xp })
 }
 
@@ -157,5 +167,17 @@ mod tests {
         s["lessons"] = json!({});
         s["words"]["w-123-sense"] = json!(2);
         assert!(check(&s, &week()).is_err());
+    }
+
+    #[test]
+    fn validates_story_completion_markers_without_requiring_them_in_old_snapshots() {
+        let mut s = good();
+        assert!(check(&s, &week()).is_ok());
+        s["stories"] = json!({ "two-apples": true, "borrowed-umbrella": true });
+        assert!(check(&s, &week()).is_ok());
+        for invalid in [json!([]), json!({ "two-apples": false }), json!({ "two--apples": true })] {
+            s["stories"] = invalid;
+            assert_eq!(check(&s, &week()).unwrap_err(), "stories: invalid reader progress");
+        }
     }
 }

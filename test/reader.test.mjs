@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
+
+const memory = new Map()
+const storage = {
+  getItem: (key) => memory.get(key) ?? null,
+  setItem: (key, value) => memory.set(key, value),
+  removeItem: (key) => memory.delete(key),
+}
+Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } })
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: storage,
+})
+
+const vite = await createServer({
+  configFile: false,
+  optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, ws: false },
+  appType: 'custom',
+})
+after(() => vite.close())
+
+const { stories } = await vite.ssrLoadModule('/src/data/stories.ts')
+const { companions } = await vite.ssrLoadModule('/src/data/companions.ts')
+const { getCourse } = await vite.ssrLoadModule('/src/data/course.ts')
+const { isStoryWord, loadReaderCourses, storyGlossary, storyText, storyTokens } = await vite.ssrLoadModule('/src/lib/reader.ts')
+const { exerciseWordIds, generatePractice } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { dueWords } = await vite.ssrLoadModule('/src/lib/progress.ts')
+const { STORY_XP, todayXp, useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
+
+test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
+  assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)
+  assert.deepEqual([...new Set(stories.map(({ companion }) => companion))].sort(), companions.map(({ id }) => id).sort())
+  const levels = [1, 2, 3, 4, 5, 6]
+  assert.deepEqual(levels.map((level) => stories.filter((story) => story.level === level).length), [3, 3, 3, 2, 2, 2])
+  for (const level of levels) {
+    await loadReaderCourses(level)
+    const allowed = new Set(levels.filter((l) => l <= level).flatMap((l) => getCourse(l).words))
+    const target = new Set(getCourse(level).words)
+    for (const story of stories.filter((entry) => entry.level === level)) {
+      const glossary = storyGlossary(story)
+      const tokens = story.paragraphs.flatMap(storyTokens).filter(isStoryWord)
+      assert.ok(story.paragraphs.length >= 3)
+      assert.match(storyText(story), /。/)
+      assert.ok(!storyText(story).includes(' '))
+      assert.ok(glossary.size >= 12, story.id)
+      assert.ok([...glossary.values()].filter((word) => target.has(word)).length >= 2, story.id)
+      for (const token of tokens) {
+        const word = glossary.get(token)
+        assert.ok(allowed.has(word), `${story.id}: ${token}`)
+        assert.ok(word.pinyin && /\p{Script=Cyrillic}/u.test(word.ru), token)
+      }
+      assert.equal(story.questions.length, 2)
+      for (const q of story.questions) {
+        assert.match(q.prompt, /\p{Script=Cyrillic}/u)
+        assert.equal(new Set(q.options).size, 3)
+        assert.ok(q.options[q.answer])
+      }
+    }
+  }
+  assert.equal(storyGlossary(stories.find(({ id }) => id === 'butterfly-glass')).get('只').pinyin, 'zhī')
+  assert.equal(storyGlossary(stories.find(({ id }) => id === 'quiet-game')).get('对').sense, 'предлог')
+})
+
+test('saving a reader word is idempotent, due immediately, and available to review even with only one word', async () => {
+  const get = useApp.getState
+  get().reset()
+  const story = stories.find(({ id }) => id === 'lamp-in-the-window')
+  await loadReaderCourses(story.level)
+  const word = storyGlossary(story).get('便条')
+  get().addReviewWord(word.id)
+  const record = get().words[word.id]
+  get().addReviewWord(word.id)
+  assert.equal(get().words[word.id], record)
+  assert.equal(record.correct, 0)
+  assert.equal(get().stats.totalAnswers, 0)
+  assert.deepEqual(dueWords(get()), [word])
+  const practice = generatePractice('review', dueWords(get()), { voice: false })
+  assert.ok(practice.length)
+  assert.ok(practice.every((exercise) => exerciseWordIds(exercise).includes(word.id)))
+})
+
+test('story XP advances daily progress once and does not increase lesson counts, including after rehydration', async () => {
+  const get = useApp.getState
+  get().reset()
+  assert.equal(get().completeStory('two-apples', 30), true)
+  assert.equal(get().xp, STORY_XP)
+  assert.equal(todayXp(get()), STORY_XP)
+  assert.equal(get().streak, 1)
+  assert.equal(get().stats.secondsSpent, 30)
+  assert.equal(get().stats.lessonsCompleted, 0)
+  assert.deepEqual(get().lessons, {})
+  const saved = localStorage.getItem('moli-progress')
+  get().reset()
+  localStorage.setItem('moli-progress', saved)
+  await useApp.persist.rehydrate()
+  assert.equal(get().stories['two-apples'], true)
+  assert.equal(get().completeStory('two-apples', 10), false)
+  assert.equal(get().xp, STORY_XP)
+})
