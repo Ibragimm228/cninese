@@ -523,9 +523,9 @@ function Results({
                 return (
                   <motion.div
                     key={id}
-                    initial={panel ? false : { rotateY: 180, opacity: 0 }}
-                    animate={{ rotateY: 0, opacity: 1 }}
-                    transition={{ delay: i * 0.2, duration: 0.8 }}
+                    initial={{ rotateY: -65, scale: 0.88, opacity: 0 }}
+                    animate={{ rotateY: 0, scale: 1, opacity: 1 }}
+                    transition={{ delay: i * 0.12, type: 'spring', stiffness: 190, damping: 20 }}
                     className="w-48 rounded-3xl border-2 border-gold border-b-[6px] bg-card p-6"
                   >
                     <AchievementIcon symbol={a.icon} size={39} className="mx-auto text-ink" />

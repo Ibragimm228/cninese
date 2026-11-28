@@ -4,6 +4,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { CompanionCard } from '../components/Companion'
 import { CourseLevelPicker, useLevelParam } from '../components/CourseLevelPicker'
+import { DailyQuests } from '../components/DailyQuests'
 import { BookIcon, CheckIcon, StarIcon, TrophyIcon } from '../components/icons'
 import { RightRail } from '../components/RightRail'
 import { getWord, isAdvanced } from '../data/course'
@@ -64,6 +65,7 @@ function CourseTrack({ level }: { level: HskLevel }) {
       </section>
 
       <div className="learn-track">
+        <DailyQuests />
         <div className="track-heading">
           <h2>HSK {level}</h2>
           <span>{completed} / {levelLessons.length} уроков</span>

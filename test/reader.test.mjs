@@ -29,6 +29,7 @@ const { isStoryWord, loadReaderCourses, storyGlossary, storyText, storyTokens } 
 const { exerciseWordIds, generatePractice } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { dueWords } = await vite.ssrLoadModule('/src/lib/progress.ts')
 const { STORY_XP, todayXp, useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
+const { CHEST_GEMS, nextLeagueTier, settleLocalLeague } = await vite.ssrLoadModule('/src/lib/motivation.ts')
 
 test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
   assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)
@@ -99,4 +100,31 @@ test('story XP advances daily progress once and does not increase lesson counts,
   assert.equal(get().stories['two-apples'], true)
   assert.equal(get().completeStory('two-apples', 10), false)
   assert.equal(get().xp, STORY_XP)
+})
+
+test('daily chest requires course activity and XP and only pays once; freezes spend crystals', () => {
+  const get = useApp.getState
+  get().reset()
+  get().completeStory('two-apples', 10)
+  get().completeStory('small-dog', 10)
+  assert.equal(get().openChest(), false)
+  get().completeLesson({ lessonId: 'hsk1-u1-l1', xp: 15, correct: 2, total: 3, seconds: 10 })
+  const before = get().gems
+  assert.equal(get().openChest(), true)
+  assert.equal(get().openChest(), false)
+  assert.equal(get().gems, before + CHEST_GEMS)
+  assert.equal(get().buyFreeze(), true)
+  assert.equal(get().freezes, 1)
+  assert.equal(get().gems, before + CHEST_GEMS - 200)
+})
+
+test('a finished league week promotes, demotes or holds, within the tier bounds', () => {
+  const state = { ...useApp.getState(), localLeague: { week: '2026-11-02', tier: 1, movement: 0 } }
+  for (const [xp, tier] of [[2000, 2], [1, 0], [0, 1]]) {
+    const next = settleLocalLeague({ ...state, xpByDay: { '2026-11-03': xp } }, '2026-11-09')
+    assert.deepEqual(next, { week: '2026-11-09', tier, movement: tier - 1 })
+    assert.equal(settleLocalLeague({ ...state, localLeague: next }, next.week), next)
+  }
+  assert.equal(nextLeagueTier(2, 1, 15, 100), 2)
+  assert.equal(nextLeagueTier(0, 15, 15, 100), 0)
 })

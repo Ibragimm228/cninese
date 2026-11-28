@@ -101,8 +101,8 @@ export async function signOut(): Promise<void> {
   window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
-export function leagueTable(): Promise<LeagueRow[]> {
-  return call<LeagueRow[]>(`/api/league?week=${weekKeys()[0]}`)
+export function leagueTable(week = weekKeys()[0]): Promise<LeagueRow[]> {
+  return call<LeagueRow[]>(`/api/league?week=${week}`)
 }
 
 export function submitExamResult(level: HskLevel, score: number): Promise<unknown> {

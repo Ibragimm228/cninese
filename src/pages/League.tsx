@@ -2,57 +2,54 @@ import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { PageHeader } from '../components/AppShell'
 import { RightRail } from '../components/RightRail'
-import { addDays, dayKey } from '../lib/date'
+import { addDays } from '../lib/date'
+import { leagueTiers, localLeague, nextLeagueTier, weekStart } from '../lib/motivation'
 import { useApp } from '../lib/store'
 import { leagueTable, session, syncAvailable, type LeagueRow } from '../lib/sync'
 import { useEffect, useState } from 'react'
-
-const BOTS = ['Аня', 'Lǐ Wěi', 'Дмитрий', 'Мария К.', 'Wáng Fāng', 'Тимур', 'Олег', 'Zhāng Lì', 'Катя', 'Артём', 'Софья', 'Chén Jié', 'Ильяс', 'Полина']
-
-function seeded(seed: number) {
-  let x = seed
-  return () => {
-    x = (x * 9301 + 49297) % 233280
-    return x / 233280
-  }
-}
-
-function weekStart() {
-  const d = new Date()
-  const day = (d.getDay() + 6) % 7
-  return addDays(dayKey(d), -day)
-}
 
 export default function League() {
   const s = useApp()
   const start = weekStart()
   const elapsed = Math.round((Date.now() - new Date(start + 'T00:00:00').getTime()) / 86400000 * 10) / 10
-  const rnd = seeded(Number(start.replace(/-/g, '')))
-  const myXp = Array.from({ length: 7 }, (_, i) => s.xpByDay[addDays(start, i)] ?? 0).reduce((a, b) => a + b, 0)
-  // signed-in learners compete with each other; everyone else gets the practice table of bots
-  const [live, setLive] = useState<LeagueRow[] | null>(null)
+  const signedIn = syncAvailable && !!session()
+  const [live, setLive] = useState<{ rows: LeagueRow[]; tier: number } | null>(null)
+  const [failed, setFailed] = useState(false)
+  const settleLeague = s.settleLeague
   useEffect(() => {
-    if (!syncAvailable || !session()) return
+    if (!signedIn) {
+      settleLeague(start)
+      return
+    }
     let cancelled = false
-    leagueTable().then((t) => !cancelled && t.some((r) => r.me) && setLive(t)).catch(() => {})
+    Promise.all([leagueTable(start), leagueTable(addDays(start, -7))]).then(([rows, previous]) => {
+      const rank = previous.findIndex((row) => row.me)
+      const tier = rank < 0 ? 1 : nextLeagueTier(1, rank + 1, previous.length, previous[rank].xp)
+      if (!cancelled) setLive({ rows, tier })
+    }).catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
-  }, [])
-  const rows = live ?? [
-    ...BOTS.map((name) => ({ name, xp: Math.round(rnd() * 90 * Math.min(7, elapsed + 0.3)), me: false })),
-    { name: s.name, xp: myXp, me: true },
-  ].sort((a, b) => b.xp - a.xp)
-  const daysLeft = 7 - Math.floor(elapsed)
+  }, [signedIn, start, settleLeague])
+  const rows = signedIn ? live?.rows ?? [] : localLeague(s, start, Math.min(7, elapsed + 0.3))
+  const tier = signedIn ? live?.tier ?? 1 : s.localLeague.tier
+  const movement = signedIn ? tier - 1 : s.localLeague.movement
+  const daysLeft = 7 - ((new Date().getDay() + 6) % 7)
 
   return (
     <div className="layout-page layout-with-rail">
       <div className="min-w-0 flex-1">
-        <PageHeader title="Лига Нефрита">
+        <PageHeader title={`Лига ${leagueTiers[tier]}`}>
           <span className="rounded-full bg-paper-2 px-4 py-2 font-display text-sm font-semibold">Осталось {daysLeft} дн.</span>
         </PageHeader>
         <div className="mode-card mb-6 flex items-center gap-4 overflow-hidden rounded-3xl p-5 text-white" style={{ '--m': '#22a06b', '--m-shadow': '#17784f' } as React.CSSProperties}>
           <span className="font-brush text-6xl">玉</span>
-          <p className="mode-desc font-display text-lg font-bold text-white">Топ-5 переходят в Лигу Золота</p>
+          <div>
+            <p className="mode-desc font-display text-lg font-bold text-white">Топ-5 поднимаются, последние 3 опускаются</p>
+            <p className="mode-desc mt-1 text-sm text-white">{signedIn ? 'Таблица участников' : 'Тренировочная таблица · соперники-боты'}</p>
+            {movement !== 0 && <p role="status" className="mode-desc mt-1 font-bold text-white">{movement > 0 ? 'Ты поднялся в новую лигу!' : 'Ты перешёл в лигу ниже.'}</p>}
+          </div>
         </div>
+        {signedIn && !live && <p role="status" className="mb-4 text-ink-soft">{failed ? 'Не удалось загрузить таблицу. Обнови страницу.' : 'Загружаем таблицу…'}</p>}
+        {live && !rows.some((row) => row.me) && <p className="mb-4 text-ink-soft">Чтобы попасть в таблицу, заработай XP на этой неделе.</p>}
         <ol className="league-list overflow-hidden rounded-3xl border-2 border-paper-3 bg-card">
           {rows.map((r, i) => (
             <motion.li

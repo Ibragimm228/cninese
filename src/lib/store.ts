@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
 import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
+import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
 import { newProgress, review, type WordProgress } from './srs'
 import type { ThemeId } from './theme'
 
@@ -46,6 +47,8 @@ export type AppState = {
   heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
   stories: Record<string, true>
+  chestDay: string | null
+  localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
   achievements: Record<string, number>
   settings: Settings
@@ -83,6 +86,8 @@ type Actions = {
   regenHearts: () => void
   refillHearts: () => boolean
   buyFreeze: () => boolean
+  openChest: () => boolean
+  settleLeague: (week: string) => void
   addStat: (key: keyof Stats, n?: number) => void
   completeLesson: (r: LessonResult) => CompletionOutcome
   syncStreak: () => void
@@ -106,6 +111,8 @@ const initial: AppState = {
   heartsUpdatedAt: Date.now(),
   lessons: {},
   stories: {},
+  chestDay: null,
+  localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
   achievements: {},
   settings: { sound: true, showPinyin: true, speechRate: 0.85 },
@@ -166,10 +173,21 @@ export const useApp = create<AppState & Actions>()(
       },
       buyFreeze: () => {
         const st = get()
-        if (st.gems < 200 || st.freezes >= 2) return false
-        set({ gems: st.gems - 200, freezes: st.freezes + 1 })
+        if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
+        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
         return true
       },
+      openChest: () => {
+        const state = get()
+        const day = dayKey()
+        if (state.chestDay === day || dailyQuests(state, day).some((q) => q.progress < q.target)) return false
+        set({ chestDay: day, gems: state.gems + CHEST_GEMS })
+        return true
+      },
+      settleLeague: (week) => set((state) => {
+        const next = settleLocalLeague(state, week)
+        return next === state.localLeague ? state : { localLeague: next }
+      }),
       addStat: (key, n = 1) => set((st) => ({ stats: { ...st.stats, [key]: st.stats[key] + n } })),
       syncStreak: () => {
         const st = get()

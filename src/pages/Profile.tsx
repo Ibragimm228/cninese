@@ -11,6 +11,7 @@ import { achievements } from '../data/achievements'
 import { advancedLessonCount } from '../data/course'
 import { lessons } from '../data/curriculum'
 import { lastNDays, weekdayShort } from '../lib/date'
+import { FREEZE_COST, MAX_FREEZES } from '../lib/motivation'
 import { hasChineseVoice } from '../lib/speech'
 import { useApp } from '../lib/store'
 import { session, signOut } from '../lib/sync'
@@ -110,9 +111,9 @@ export default function Profile() {
               <SnowIcon size={36} />
               <div className="flex-1">
                 <p className="font-semibold">Заморозка серии</p>
-                <p className="text-sm text-ink-soft">Сохранит серию, если пропустишь день. У тебя: {s.freezes}/2</p>
+                <p className="text-sm text-ink-soft">Сохранит серию, если пропустишь день. У тебя: {s.freezes}/{MAX_FREEZES}</p>
               </div>
-              <Button variant="sky" className="px-4 py-2.5" disabled={s.gems < 200 || s.freezes >= 2} onClick={() => s.buyFreeze()}>200</Button>
+              <Button variant="sky" className="px-4 py-2.5" aria-label={`Купить заморозку серии за ${FREEZE_COST} кристаллов`} disabled={s.gems < FREEZE_COST || s.freezes >= MAX_FREEZES} onClick={() => s.buyFreeze()}>{FREEZE_COST} <GemIcon size={16} /></Button>
             </div>
             <div className="mt-4 flex items-center gap-3">
               <HeartIcon size={36} className="shrink-0 text-wrong" />
