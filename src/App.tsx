@@ -10,6 +10,7 @@ const Landing = lazy(() => import('./pages/Landing'))
 const LandingStage = lazy(() => import('./pages/LandingStage'))
 const Welcome = lazy(() => import('./pages/Welcome'))
 const Practice = lazy(() => import('./pages/Practice'))
+const Handwriting = lazy(() => import('./pages/Handwriting'))
 const Characters = lazy(() => import('./pages/Characters'))
 const Tones = lazy(() => import('./pages/Tones'))
 const Exam = lazy(() => import('./pages/Exam'))
@@ -42,6 +43,7 @@ function AppRoutes() {
         <Route path="/welcome" element={<Welcome />} />
         <Route path="/lesson/:id" element={<LessonRoute />} />
         <Route path="/practice/:mode" element={<PracticeRoute />} />
+        <Route path="/practice/handwriting" element={<Handwriting />} />
         <Route element={<AppShell />}>
           <Route path="/learn" element={<Learn />} />
           <Route path="/practice" element={<Practice />} />
