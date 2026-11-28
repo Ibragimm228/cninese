@@ -203,11 +203,11 @@ function LessonPlayer({
   const isIntro = ex.type === 'intro'
 
   return (
-    <div className="flex min-h-dvh flex-col focus-screen bg-paper">
-      <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-4 pb-2 pt-5 md:px-8 md:pt-8">
+    <div className="lesson-session flex min-h-dvh flex-col focus-screen bg-paper">
+      <header className="lesson-header layout-page layout-wide flex items-center gap-4">
         <button
           onClick={() => setConfirmExit(true)}
-          className="grid size-10 place-items-center rounded-xl text-ink-soft transition-colors hover:bg-paper-2 hover:text-ink"
+          className="layout-target grid size-11 place-items-center rounded-xl text-ink-soft transition-colors hover:bg-paper-2 hover:text-ink"
           aria-label="Выйти"
         >
           <CloseIcon size={24} />
@@ -261,7 +261,7 @@ function LessonPlayer({
         )}
       </AnimatePresence>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-48 pt-6 md:px-8 md:pt-12">
+      <main className="lesson-content layout-page layout-focus flex flex-1 flex-col">
         <AnimatePresence mode="wait">
           <motion.div
             key={ex.key}
@@ -285,7 +285,7 @@ function LessonPlayer({
           checked && !checked.ok && 'border-transparent bg-wrong-soft',
         )}
       >
-        <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-5 md:flex-row md:items-center md:justify-between md:px-8 md:py-8">
+        <div className="lesson-actions layout-page layout-wide flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <AnimatePresence mode="wait">
             {checked ? (
               <motion.div

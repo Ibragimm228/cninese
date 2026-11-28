@@ -14,8 +14,8 @@ export default function Handwriting() {
   const [run, setRun] = useState<{ speed: boolean; id: number } | null>(null)
   const sequence = useRef(0)
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-24 pt-6 md:px-8">
-      <Link to="/practice" className="inline-block text-sm font-bold text-ink-soft">← Практика</Link>
+    <main className="layout-page layout-focus layout-standalone">
+      <Link to="/practice" className="layout-back text-sm font-bold text-ink-soft">← Практика</Link>
       <h1 className="page-title mb-6 mt-4">Порядок черт<span>.</span></h1>
       {run ? <WritingRun key={run.id} speed={run.speed} onReset={() => setRun(null)} /> : (
         <section className="rounded-3xl border-2 border-paper-3 bg-card p-6">
@@ -123,7 +123,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
           <Button variant="jade" onClick={next}>{index + 1 >= deck.length ? 'Итог' : 'Следующий'}</Button>
         </div>
       )}
-      {index > 0 && !attempt && <button className="mt-5 text-sm font-bold text-ink-soft" onClick={finish}>Завершить сессию</button>}
+      {index > 0 && !attempt && <button className="layout-target mt-5 text-sm font-bold text-ink-soft" onClick={finish}>Завершить сессию</button>}
     </section>
   )
 }

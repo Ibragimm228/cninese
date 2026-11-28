@@ -26,22 +26,23 @@ export default function Characters() {
   const seen = new Set<string>()
 
   return (
-    <div className="mx-auto max-w-[1100px] px-4 pt-6 md:px-8 md:pt-10">
+    <div className="layout-page">
       <PageHeader title="Иероглифы">
         <div className="font-display text-sm font-semibold text-ink-soft">
           Изучено <span className="text-2xl text-ink">{learned}</span> / {allWords.length}
         </div>
       </PageHeader>
-      <div className="sticky top-[var(--app-topbar-height)] z-10 -mx-4 mb-8 flex flex-col gap-3 bg-paper/90 px-4 py-3 backdrop-blur md:flex-row">
+      <div className="app-search sticky z-10 flex flex-col gap-2 bg-paper py-3 md:flex-row">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Поиск: 你好, nihao, привет…"
-          className="flex-1 rounded-2xl border-2 border-paper-3 bg-card px-5 py-3 text-lg outline-none focus:border-sky"
+          aria-label="Поиск иероглифов"
+          className="min-w-0 flex-1 rounded-2xl border-2 border-paper-3 bg-card px-4 py-3 text-base focus:border-sky"
         />
-        <div className="flex gap-2">
+        <div className="layout-tabs flex flex-wrap gap-2" role="group" aria-label="Фильтр слов">
           {(['all', 'learned', 'new'] as const).map((f) => (
-            <button key={f} onClick={() => setFilter(f)} className={clsx('rounded-2xl border-2 px-4 py-2 text-sm font-bold', filter === f ? 'border-ink bg-ink text-paper' : 'border-paper-3')}>
+            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} className={clsx('rounded-2xl border-2 px-3 py-2 text-sm font-bold', filter === f ? 'border-ink bg-ink text-paper' : 'border-paper-3')}>
               {{ all: 'Все', learned: 'Изученные', new: 'Новые' }[f]}
             </button>
           ))}
@@ -108,7 +109,7 @@ function WordDrawer({ word, onClose }: { word: Word; onClose: () => void }) {
             <p className="mt-2 text-2xl font-medium">{word.pinyin}</p>
             <p className="font-display text-xl font-semibold">{word.ru}</p>
           </div>
-          <button onClick={onClose} className="grid size-10 place-items-center rounded-xl hover:bg-paper-2" aria-label="Закрыть">
+          <button onClick={onClose} className="layout-target grid size-11 place-items-center rounded-xl hover:bg-paper-2" aria-label="Закрыть">
             <CloseIcon />
           </button>
         </div>

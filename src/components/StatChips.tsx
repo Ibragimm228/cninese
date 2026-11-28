@@ -36,7 +36,7 @@ function Chip({ children, className, title }: { children: React.ReactNode; class
     <div
       title={title}
       className={clsx(
-        'flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-display text-[15px] font-bold transition-colors hover:bg-paper-2',
+        'stat-chip flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-display text-[15px] font-bold transition-colors hover:bg-paper-2',
         className,
       )}
     >

@@ -20,7 +20,7 @@ export function SpeakButton({
 }) {
   const rate = useApp((s) => s.settings.speechRate)
   const [playing, setPlaying] = useState(false)
-  const dims = { sm: 'size-9', md: 'size-12', lg: 'size-16', xl: 'size-28' }[size]
+  const dims = { sm: 'size-11', md: 'size-12', lg: 'size-16', xl: 'size-28' }[size]
   const icon = { sm: 18, md: 24, lg: 32, xl: 56 }[size]
   return (
     <motion.button

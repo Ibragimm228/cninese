@@ -15,12 +15,12 @@ export default function Dialogues() {
   const [level, setLevel] = useState<HskLevel>(1)
   const [scene, setScene] = useState<Dialogue | null>(null)
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 md:px-8">
-      <Link to="/practice" className="inline-block text-sm font-bold text-ink-soft">← Практика</Link>
+    <main className="layout-page layout-wide layout-standalone">
+      <Link to="/practice" className="layout-back text-sm font-bold text-ink-soft">← Практика</Link>
       <h1 className="page-title mb-5 mt-4">Мини-диалоги<span>.</span></h1>
       {scene ? <Scene key={scene.id} scene={scene} exit={() => setScene(null)} /> : (
         <>
-          <div role="group" aria-label="Уровень HSK" className="mb-6 flex flex-wrap gap-2">
+          <div role="group" aria-label="Уровень HSK" className="layout-tabs mb-6 flex flex-wrap gap-2">
             {hskLevels.map((choice) => (
               <button key={choice} type="button" aria-pressed={choice === level} onClick={() => setLevel(choice)}
                 className={`rounded-full border border-paper-3 px-4 py-2 text-sm font-bold ${choice === level ? 'bg-ink text-paper' : 'bg-card'}`}>HSK {choice}</button>
@@ -93,10 +93,10 @@ function Scene({ scene, exit }: { scene: Dialogue; exit: () => void }) {
     <>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">{scene.title}</h2>
-        <button type="button" onClick={exit} className="text-sm font-bold text-ink-soft underline underline-offset-4">К списку сцен</button>
+        <button type="button" onClick={exit} className="layout-target text-sm font-bold text-ink-soft underline underline-offset-4">К списку сцен</button>
       </div>
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="relative flex min-h-44 flex-col overflow-hidden rounded-2xl border-2 border-paper-3 bg-paper-2 p-4 md:min-h-80">
+        <div className="relative flex min-h-36 flex-col overflow-hidden rounded-2xl border-2 border-paper-3 bg-paper-2 p-4 md:min-h-80">
           <p className="z-10 w-fit rounded-full border border-paper-3 bg-card px-3 py-1 text-xs font-bold">{companion.name}</p>
           <span aria-hidden="true" className="pointer-events-none absolute right-4 top-2 font-brush text-7xl opacity-15">{companion.glyph}</span>
           <Companion3D ref={actor} ids={[companion.id]} className="absolute inset-x-0 bottom-0 h-full w-full" interactive={false} lite />

@@ -17,11 +17,11 @@ const toPath = (points: { x: number; y: number }[]) =>
 export default function Pronunciation() {
   const [level, setLevel] = useState<HskLevel>(1)
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-24 pt-6 md:px-8">
-      <Link to="/practice" className="inline-block text-sm font-bold text-ink-soft">← Практика</Link>
+    <main className="layout-page layout-focus layout-standalone">
+      <Link to="/practice" className="layout-back text-sm font-bold text-ink-soft">← Практика</Link>
       <h1 className="page-title mb-5 mt-4">Произношение<span>.</span></h1>
-      <p className="mb-5 max-w-xl text-sm text-ink-2">Сравни мелодию своего голоса с эталоном. Оценка примерная: тренажёр слушает высоту тона, а не проверяет отдельные звуки.</p>
-      <div role="group" aria-label="Уровень HSK" className="mb-6 flex flex-wrap gap-2">
+      <p className="layout-lede mb-5 text-ink-2">Сравни мелодию своего голоса с эталоном. Оценка примерная: тренажёр слушает высоту тона, а не проверяет отдельные звуки.</p>
+      <div role="group" aria-label="Уровень HSK" className="layout-tabs mb-6 flex flex-wrap gap-2">
         {hskLevels.map((choice) => (
           <button key={choice} type="button" aria-pressed={choice === level} onClick={() => setLevel(choice)}
             className={`rounded-full border border-paper-3 px-4 py-2 text-sm font-bold ${choice === level ? 'bg-ink text-paper' : 'bg-card'}`}>HSK {choice}</button>
