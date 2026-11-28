@@ -66,7 +66,7 @@ test('selection persists independently and uses the existing lesson streak', asy
 test('the original companion is selectable, has dialogue reactions and exports both rigged LODs', async () => {
   get().setCompanion('vazira')
   await useApp.persist.rehydrate()
-  assert.equal(companionFor(get().companionId).name, 'какашка')
+  assert.equal(companionFor(get().companionId).name, 'Вазира')
   assert.notDeepEqual(dialogueReactions.vazira, dialogueReactions.anya)
   assert.ok(dialogueReactions.vazira.right.hanzi && dialogueReactions.vazira.wrong.pinyin)
 
