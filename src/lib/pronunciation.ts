@@ -1,6 +1,11 @@
 import { toneOf } from './pinyin'
 import { contour, scoreContour, type PitchFrame } from './pitch'
 
+export function isHalfThird(syllables: string[], index: number) {
+  const next = syllables[index + 1]
+  return next !== undefined && toneOf(syllables[index]) === 3 && toneOf(next) !== 3
+}
+
 export function pronunciationReviews(hanzi: string, words: string[], hits: boolean[]) {
   let cursor = 0
   return words.flatMap((word) => {
@@ -32,6 +37,6 @@ export function scorePhrase(frames: PitchFrame[], syllables: string[]) {
   return syllables.map((syllable, i) => {
     const points = contour(frames.filter((f) => f.t >= (breaks[i - 1] ?? first) && f.t < (breaks[i] ?? (last + 1))))
     const tone = toneOf(syllable)
-    return { points, result: points.length >= 4 && tone < 5 ? scoreContour(points, tone) : null }
+    return { points, result: points.length >= 4 && tone < 5 ? scoreContour(points, tone, isHalfThird(syllables, i)) : null }
   })
 }

@@ -17,7 +17,8 @@ const { handwritingDeck, handwritingReviews, strokeFeedback } = await vite.ssrLo
 const { dialogues, dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const { companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { pronunciation } = await vite.ssrLoadModule('/src/data/pronunciation.ts')
-const { pronunciationReviews, scorePhrase } = await vite.ssrLoadModule('/src/lib/pronunciation.ts')
+const { isHalfThird, pronunciationReviews, scorePhrase } = await vite.ssrLoadModule('/src/lib/pronunciation.ts')
+const { referenceContour, scoreContour } = await vite.ssrLoadModule('/src/lib/pitch.ts')
 
 test('pronunciation reviews grade only the syllables of each word', () => {
   assert.deepEqual(pronunciationReviews('准备考试', ['准备', '考试'], [true, false, true, true]), [
@@ -89,6 +90,25 @@ test('pronunciation drills reference course words and segment two pitch contours
   const scored = scorePhrase(frames, ['zhōng', 'guó'])
   assert.deepEqual(scored.map(({ result }) => result?.best), [1, 2])
   assert.deepEqual(scorePhrase([], ['zhōng', 'guó']).map(({ result }) => result), [null, null])
+})
+
+test('a third tone before a different tone is scored against a low contour without a rise', () => {
+  const syllables = ['zhǔn', 'bèi', 'kǎo', 'shì']
+  assert.deepEqual(syllables.map((_, i) => isHalfThird(syllables, i)), [true, false, true, false])
+  assert.equal(isHalfThird(['nǐ', 'hǎo'], 0), false)
+  assert.equal(isHalfThird(['nǐ', 'hǎo'], 1), false)
+
+  const reference = referenceContour(3, 40, true)
+  assert.ok(reference.every((point, i) => i === 0 || point.y <= reference[i - 1].y))
+  assert.ok(referenceContour(3).at(-1).y > reference.at(-1).y)
+  const frames = Array.from({ length: 81 }, (_, i) => {
+    const x = i / 37
+    const hz = i < 38 ? 176 * 2 ** (-.32 * Math.min(1, x / .55)) : i < 43 ? null : 176 * 2 ** (-(i - 43) / 75)
+    return { t: i * 10, hz, level: hz ? .1 : 0 }
+  })
+  const first = scorePhrase(frames, syllables.slice(0, 2))[0]
+  assert.equal(first.result.best, 3)
+  assert.ok(first.result.score > scoreContour(first.points, 3).score)
 })
 
 test('alternative lesson motion uses short tweens and respects reduced motion', () => {

@@ -7,7 +7,7 @@ import { pronunciation } from '../data/pronunciation'
 import type { HskLevel } from '../data/types'
 import { toneOf } from '../lib/pinyin'
 import { recordPitch, referenceContour } from '../lib/pitch'
-import { pronunciationReviews, scorePhrase } from '../lib/pronunciation'
+import { isHalfThird, pronunciationReviews, scorePhrase } from '../lib/pronunciation'
 import { speak } from '../lib/speech'
 import { useApp } from '../lib/store'
 
@@ -112,7 +112,7 @@ function PitchSession({ level }: { level: HskLevel }) {
               <p className="flex flex-wrap justify-between gap-1 text-sm font-semibold"><span>{syllable} · {tone}</span><span>{block?.result ? `${block.result.score}%` : block ? '—' : ''}</span></p>
               <svg viewBox="0 0 180 94" className="w-full" aria-hidden="true">
                 <path d="M8 47h164" className="stroke-paper-3" />
-                <path d={toPath(referenceContour(tone))} className="stroke-sky" fill="none" strokeWidth="8" opacity=".55" strokeLinecap="round" />
+                <path d={toPath(referenceContour(tone, 40, isHalfThird(syllables, i)))} className="stroke-sky" fill="none" strokeWidth="8" opacity=".55" strokeLinecap="round" />
                 {!!block?.points.length && <path d={toPath(block.points)} className="stroke-ink" fill="none" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}
               </svg>
             </div>

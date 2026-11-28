@@ -116,16 +116,19 @@ const REF: Record<number, (x: number) => number> = {
   4: (x) => 0.7 - 1.5 * x,
 }
 
-export function referenceContour(tone: number, n = 40) {
-  const f = REF[tone] ?? (() => 0)
+const halfThirdContour = (x: number) => -0.2 - 0.6 * Math.min(1, x / 0.55)
+const toneContour = (tone: number, halfThird: boolean) => tone === 3 && halfThird ? halfThirdContour : REF[tone]
+
+export function referenceContour(tone: number, n = 40, halfThird = false) {
+  const f = toneContour(tone, halfThird) ?? (() => 0)
   return Array.from({ length: n }, (_, i) => ({ x: i / (n - 1), y: f(i / (n - 1)) }))
 }
 
 /** Classify a user contour by slope/shape; returns best-matching tone and a 0..100 score for the target. */
-export function scoreContour(points: { x: number; y: number }[], target: number) {
+export function scoreContour(points: { x: number; y: number }[], target: number, halfThird = false) {
   if (points.length < 4) return { best: null as number | null, score: 0 }
   const errs = [1, 2, 3, 4].map((tone) => {
-    const f = REF[tone]
+    const f = toneContour(tone, halfThird && target === 3)
     const pts = points.map((p) => p.y)
     const mean = pts.reduce((a, b) => a + b, 0) / pts.length
     const refMean = points.reduce((a, p) => a + f(p.x), 0) / points.length
