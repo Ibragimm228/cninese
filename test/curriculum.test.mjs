@@ -27,14 +27,26 @@ test('pronunciation reviews grade only the syllables of each word', () => {
   assert.deepEqual(pronunciationReviews('喝茶', ['茶'], [false, true]), [{ word: '茶', ok: true }])
 })
 
-test('handwriting selects unique Han characters from learned HSK 1–3 words and has a starter deck', () => {
+test('handwriting selects complete learned HSK 1–3 words within the deck limit and has a starter deck', () => {
   const words = ['中国', '游泳', '图书馆'].map((hanzi, i) => wordsByLevel[i + 1].find((word) => word.hanzi === hanzi))
-  const deck = handwritingDeck([...words, words[0]], 6)
-  assert.deepEqual(deck.map(({ char }) => char), [...'中国游泳图书'])
+  const deck = handwritingDeck([...words, words[0]], 8)
+  assert.deepEqual(deck.map(({ char }) => char), [...'中国游泳图书馆'])
   assert.equal(deck[4].word, words[2])
+  assert.deepEqual(handwritingDeck(words, 6).map(({ char }) => char), [...'中国游泳'])
   assert.ok(handwritingDeck([]).length > 0)
   assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: true, mistakesOnStroke: 1 }), { number: 1, backwards: true, showHint: false })
   assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: false, mistakesOnStroke: 2 }), { number: 1, backwards: false, showHint: true })
+})
+
+test('two handwriting words with a shared character both get reviewed', () => {
+  const words = [
+    wordsByLevel[1].find((word) => word.hanzi === '中国'),
+    wordsByLevel[3].find((word) => word.hanzi === '国家'),
+  ]
+  const deck = handwritingDeck(words, 4)
+  assert.deepEqual(deck.map(({ char }) => char), [...'中国国家'])
+  const attempts = new Map(deck.map((_, i) => [i, true]))
+  assert.deepEqual(handwritingReviews(deck, attempts), words.map(({ id }) => ({ id, ok: true })))
 })
 
 test('handwriting reviews only complete words, including repeated characters', () => {

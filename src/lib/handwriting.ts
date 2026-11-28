@@ -10,12 +10,11 @@ export function handwritingDeck(words: Word[], limit = 8) {
   const seen = new Set<string>()
   const deck: Card[] = []
   for (const word of sources) {
-    const chars = hanCharacters(word).filter((char) => !seen.has(char))
-    for (const char of chars) {
-      deck.push({ char, word })
-      seen.add(char)
-      if (deck.length === limit) return deck
-    }
+    const chars = hanCharacters(word)
+    if (!chars.length || seen.has(word.id) || deck.length + chars.length > limit) continue
+    seen.add(word.id)
+    deck.push(...chars.map((char) => ({ char, word })))
+    if (deck.length === limit) break
   }
   return deck
 }

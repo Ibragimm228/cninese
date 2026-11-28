@@ -31,7 +31,11 @@ export default function Handwriting() {
 }
 
 function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void }) {
-  const [deck] = useState(() => handwritingDeck(shuffle(learnedWords(useApp.getState())), speed ? 12 : 6))
+  const [deck] = useState(() => {
+    const limit = speed ? 12 : 6
+    const learned = handwritingDeck(shuffle(learnedWords(useApp.getState())), limit)
+    return learned.length ? learned : handwritingDeck([], limit)
+  })
   const [index, setIndex] = useState(0)
   const [attempt, setAttempt] = useState<{ mistakes: number; hinted: boolean } | null>(null)
   const [seconds, setSeconds] = useState(SPEED_SECONDS)
