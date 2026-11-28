@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
+
+const vite = await createServer({
+  configFile: false,
+  optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, ws: false },
+  appType: 'custom',
+})
+after(() => vite.close())
+
+const {
+  advancedLevelFromId, advancedLessonCount, getCourse, getLesson,
+  getSentence, getSentenceToken, getUnit, getWord, loadCourse,
+} = await vite.ssrLoadModule('/src/data/course.ts')
+const { allWords } = await vite.ssrLoadModule('/src/data/curriculum.ts')
+const { generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { buildExam, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
+const { dueWords, isUnlocked, learnedWords, lessonStatus } = await vite.ssrLoadModule('/src/lib/progress.ts')
+
+test('advanced vocabulary is loaded per level; each published HSK list covers exactly its course track', async () => {
+  const sources = [
+    [4, 600, 10, 'c5b2dd3b27c78ae633a11b242704026fc8d6b3bf95a8854d308eab8a2246f6d9'],
+    [5, 1300, 13, '66c08c3f07c7dc5fe45eaca4189a8b90cb8d13cd3bbe82a6301fdd5b30b0cbc4'],
+    [6, 2500, 25, 'dd3b64e4001506a9f6e4cde3dc7c13008092d9d54dd9e5a80049a04c2f1de31f'],
+  ]
+  const identities = new Set(allWords.map((word) => word.id))
+  let totalLessons = 0
+  for (const [level, count, unitCount, fingerprint] of sources) {
+    assert.equal(getCourse(level), undefined)
+    const loading = loadCourse(level)
+    assert.equal(loadCourse(level), loading)
+    const { words, units, lessons } = await loading
+    assert.equal(words.length, count)
+    assert.equal(units.length, unitCount)
+    const hanzi = words.map((word) => word.hanzi)
+    assert.equal(new Set(hanzi).size, count)
+    assert.equal(createHash('sha256').update(hanzi.join('\n')).digest('hex'), fingerprint)
+    assert.deepEqual(new Set(units.flatMap((unit) => unit.words)), new Set(words))
+    for (const word of words) {
+      assert.ok(!identities.has(word.id), word.id)
+      identities.add(word.id)
+      assert.equal(advancedLevelFromId(word.id), level)
+      assert.match(word.hanzi, /^\p{Script=Han}+$/u)
+      assert.match(word.pinyin, /^[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňǹḿê '’-]+$/iu, word.hanzi)
+      assert.match(word.ru, /\p{Script=Cyrillic}/u, word.hanzi)
+      assert.equal(getWord(word.id), word)
+    }
+    assert.equal(new Set(lessons.map((lesson) => lesson.id)).size, lessons.length)
+    for (const unit of units) {
+      assert.equal(getUnit(unit.id), unit)
+      assert.ok(unit.sentences.length > 0)
+      const track = lessons.filter((lesson) => lesson.unitId === unit.id)
+      assert.deepEqual(track.slice(-2).map((lesson) => lesson.kind), ['review', 'test'])
+      assert.deepEqual(track.flatMap((lesson) => lesson.newWordIds), unit.words.map((word) => word.id))
+      assert.deepEqual(track.filter((lesson) => lesson.kind === 'learn').flatMap((lesson) => lesson.sentenceIds),
+        unit.sentences.map((sentence) => sentence.id))
+      for (const lesson of [track[0], ...track.slice(-2)]) {
+        assert.equal(getLesson(lesson.id), lesson)
+        assert.ok(generateLesson(lesson, { voice: false }).length > 0)
+      }
+      for (const sentence of unit.sentences) {
+        assert.equal(getSentence(sentence.id), sentence)
+        for (const token of sentence.tokens) assert.ok(getSentenceToken(sentence.id, token), `${sentence.id}: ${token}`)
+        assert.ok(sentence.tokens.some((token) => unit.words.some((word) => word.hanzi === token)), sentence.id)
+      }
+    }
+    totalLessons += lessons.length
+  }
+  assert.equal(totalLessons, advancedLessonCount)
+})
+
+test('advanced placement, SRS and all three mock exam sections use the chosen level', async () => {
+  for (const level of [4, 5, 6]) {
+    const { lessons: [first, second], words } = await loadCourse(level)
+    const fresh = { lessons: {} }
+    assert.equal(lessonStatus(fresh, first), 'current')
+    assert.equal(isUnlocked(fresh, first.id), true)
+    assert.equal(isUnlocked(fresh, second.id), false)
+    assert.equal(isUnlocked({ lessons: { [first.id]: {} } }, second.id), true)
+    const w = getWord(first.newWordIds[0])
+    const state = { words: { [w.id]: { due: 0, correct: 1 } } }
+    assert.deepEqual(learnedWords(state), [w])
+    assert.deepEqual(dueWords(state), [w])
+    for (const voice of [true, false]) {
+      const questions = buildExam(level, voice)
+      assert.deepEqual(['listen', 'read', 'write'].map((section) => questions.filter((q) => q.section === section).length),
+        [voice ? 12 : 0, 16, 6])
+      for (const q of questions) {
+        if (q.section === 'write') {
+          assert.ok(words.some((word) => word.hanzi === q.answer))
+          assert.ok(q.hint && q.hanzi.includes('＿＿'))
+        } else {
+          assert.equal(new Set(q.options).size, 4)
+          assert.ok(q.options.includes(q.answer))
+        }
+      }
+      assert.equal(examScore(level, questions, questions.map((q) => q.answer)), 300)
+      assert.equal(examScore(level, questions, []), 0)
+    }
+  }
+})

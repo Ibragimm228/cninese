@@ -1,8 +1,8 @@
-import type { HskLevel } from './types'
+import type { FoundationLevel } from './types'
 
 type Drill = { hanzi: string; pinyin: string; ru: string; words: string[]; spoken?: string }
 
-export const pronunciation: Record<HskLevel, Drill[]> = {
+export const pronunciation: Record<FoundationLevel, Drill[]> = {
   1: [
     { hanzi: '茶', pinyin: 'chá', ru: 'чай', words: ['茶'] },
     { hanzi: '中国', pinyin: 'zhōng guó', ru: 'Китай', words: ['中国'] },

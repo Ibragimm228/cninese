@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { useEffect } from 'react'
-import { tokenWord } from '../../data/curriculum'
+import { getSentenceToken } from '../../data/course'
 import { toneColor, toneOf } from '../../lib/pinyin'
 import { useApp } from '../../lib/store'
 
@@ -95,11 +95,13 @@ export function Pinyin({ text, className }: { text: string; className?: string }
 
 export function HanziLine({
   tokens,
+  sentenceId,
   blank,
   blankContent,
   size = 'lg',
 }: {
   tokens: string[]
+  sentenceId: string
   blank?: number
   blankContent?: React.ReactNode
   size?: 'md' | 'lg'
@@ -108,7 +110,7 @@ export function HanziLine({
   return (
     <div className="flex flex-wrap items-end gap-x-1.5 gap-y-3">
       {tokens.map((t, i) => {
-        const w = tokenWord(t)
+        const w = getSentenceToken(sentenceId, t)
         if (i === blank)
           return (
             <span key={i} className="flex min-w-16 flex-col items-center">

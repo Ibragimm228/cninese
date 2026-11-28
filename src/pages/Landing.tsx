@@ -6,6 +6,7 @@ import { Companion3D } from '../components/Companion3D'
 import { HanziWriterBox } from '../components/HanziWriterBox'
 import { CheckIcon, HeartIcon, SpeakerIcon } from '../components/icons'
 import { Logo } from '../components/Logo'
+import { advancedLevels, advancedUnitCounts, hskWordCounts } from '../data/course'
 import { allSentences, allWords, units } from '../data/curriculum'
 import { TONE_INFO } from '../lib/pinyin'
 import { speak } from '../lib/speech'
@@ -491,10 +492,11 @@ function StrokeDemo() {
 }
 
 function Numbers() {
+  const advancedUnits = Object.values(advancedUnitCounts).reduce((sum, count) => sum + count, 0)
   const stats = [
-    { n: allWords.length, label: 'слов и выражений курса' },
-    { n: units.length, label: 'тематических юнитов' },
-    { n: allSentences.length, label: 'фраз для практики' },
+    { n: allWords.length + advancedLevels.reduce((sum, level) => sum + hskWordCounts[level], 0), label: 'слов и выражений курса' },
+    { n: units.length + advancedUnits, label: 'учебных юнитов' },
+    { n: allSentences.length + advancedUnits, label: 'фраз для практики' },
     { n: 8, label: 'типов заданий' },
   ]
   return (
@@ -615,7 +617,7 @@ const COMPARE: { f: string; d: string; m: string }[] = [
   { f: 'Иероглифы', d: 'узнать по картинке', m: 'разбор на ключи + история для запоминания' },
   { f: 'Письмо', d: 'тап по готовым чертам', m: 'пишешь сам, с проверкой порядка черт' },
   { f: 'Объяснения', d: 'переведены с английского', m: 'написаны для русскоязычных' },
-  { f: 'Цель', d: 'абстрактные «уровни»', m: 'пробные HSK 1–3 и охват лексики' },
+  { f: 'Цель', d: 'абстрактные «уровни»', m: 'пробные HSK 1–6 и охват лексики' },
   { f: 'Сердца', d: 'за деньги', m: 'бесплатно, за кристаллы', },
   { f: 'Реклама', d: 'есть', m: 'нет и не будет' },
 ]

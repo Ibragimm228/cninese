@@ -8,9 +8,9 @@ import { AccountCard } from '../components/Account'
 import { CompanionPicker } from '../components/Companion'
 import { AchievementIcon, BoltIcon, FlameIcon, GemIcon, HeartIcon, SnowIcon, TrophyIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
+import { advancedLessonCount } from '../data/course'
 import { lessons } from '../data/curriculum'
 import { lastNDays, weekdayShort } from '../lib/date'
-import { learnedWords } from '../lib/progress'
 import { hasChineseVoice } from '../lib/speech'
 import { useApp } from '../lib/store'
 import { session, signOut } from '../lib/sync'
@@ -29,8 +29,8 @@ export default function Profile() {
   const stats = [
     { icon: <FlameIcon size={28} />, value: s.streak, label: 'дней подряд' },
     { icon: <BoltIcon size={28} />, value: s.xp, label: 'всего XP' },
-    { icon: <TrophyIcon size={28} className="text-gold" />, value: `${done}/${lessons.length}`, label: 'уроков' },
-    { icon: <span className="font-hanzi text-2xl font-semibold text-red">字</span>, value: learnedWords(s).length, label: 'слов изучено' },
+    { icon: <TrophyIcon size={28} className="text-gold" />, value: `${done}/${lessons.length + advancedLessonCount}`, label: 'уроков' },
+    { icon: <span className="font-hanzi text-2xl font-semibold text-red">字</span>, value: Object.keys(s.words).length, label: 'слов изучено' },
   ]
   return (
     <div className="layout-page">

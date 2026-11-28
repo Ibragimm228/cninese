@@ -8,11 +8,13 @@ import { canRecognize } from '../lib/recognition'
 import { hasChineseVoice } from '../lib/speech'
 import { strength } from '../lib/srs'
 import { useApp } from '../lib/store'
+import { useSavedCourse } from '../lib/useCourse'
 
 const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon]
 
 export default function Practice() {
   const s = useApp()
+  useSavedCourse(s)
   const navigate = useNavigate()
   const due = dueWords(s)
   const weak = weakWords(s)

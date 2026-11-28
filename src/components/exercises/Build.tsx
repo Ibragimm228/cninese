@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { LayoutGroup, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
-import { tokenWord } from '../../data/curriculum'
+import { getSentenceToken } from '../../data/course'
 import type { Exercise } from '../../lib/exercises'
 import { speak } from '../../lib/speech'
 import { sfx } from '../../lib/sounds'
@@ -38,13 +38,13 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
     setPicked((p) => {
       if (p.includes(id)) return p.filter((x) => x !== id)
       const t = tiles.find((x) => x.id === id)!
-      if (zh && tokenWord(t.text)) void speak(t.text, rate)
+      if (zh && getSentenceToken(ex.sentence.id, t.text)) void speak(t.text, rate)
       return [...p, id]
     })
   }
 
   const Tile = ({ id, textValue }: { id: string; textValue: string }) => {
-    const w = zh ? tokenWord(textValue) : undefined
+    const w = zh ? getSentenceToken(ex.sentence.id, textValue) : undefined
     return (
       <motion.button
         layoutId={id}
@@ -85,7 +85,7 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
             <SpeakButton text={text} size="md" />
             <div className="relative rounded-2xl border-2 border-paper-3 bg-card px-5 py-3">
               <span className="absolute -left-[9px] top-5 size-4 rotate-45 border-b-2 border-l-2 border-paper-3 bg-card" />
-              <HanziLine tokens={ex.sentence.tokens} size="md" />
+              <HanziLine sentenceId={ex.sentence.id} tokens={ex.sentence.tokens} size="md" />
             </div>
           </>
         ) : (

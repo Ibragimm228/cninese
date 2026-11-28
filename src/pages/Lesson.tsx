@@ -8,24 +8,32 @@ import { CompanionCelebration, LessonBuddy, type LessonBuddyHandle } from '../co
 import { ExerciseView, type ExResult } from '../components/exercises'
 import { AchievementIcon, BoltIcon, CheckIcon, ClockIcon, CloseIcon, FlameIcon, GemIcon, HeartIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
-import { lessonById, units } from '../data/curriculum'
+import { advancedLevelFromId, getLesson, getUnit } from '../data/course'
 import { exerciseWordIds, generateLesson, generatePractice, type Exercise, type PracticeMode } from '../lib/exercises'
 import { dueWords, isUnlocked, learnedWords, weakWords } from '../lib/progress'
 import { sfx } from '../lib/sounds'
 import { hasChineseVoice } from '../lib/speech'
 import { MAX_HEARTS, REFILL_COST, useApp, type CompletionOutcome } from '../lib/store'
 import { themedMotion } from '../lib/theme'
+import { useCourseLevel, useSavedCourse } from '../lib/useCourse'
 
 const PRAISE = ['Отлично!', 'Верно!', 'Великолепно!', '太棒了！', 'Так держать!', 'Супер!', '很好！']
 
 export function LessonRoute() {
   const { id = '' } = useParams()
-  const lesson = lessonById.get(id)
+  return <CourseLesson key={id} id={id} />
+}
+
+function CourseLesson({ id }: { id: string }) {
+  const level = advancedLevelFromId(id)
+  useCourseLevel(level ?? 1)
+  const lesson = getLesson(id)
   const lessons = useApp((s) => s.lessons)
   const exercises = useMemo(() => (lesson ? generateLesson(lesson, { voice: hasChineseVoice() }) : []), [lesson])
   const [repeat] = useState(() => !!lesson && !!useApp.getState().lessons[lesson.id])
-  if (!lesson || !isUnlocked({ lessons }, lesson.id)) return <Navigate to="/learn" replace />
-  const unit = units.find((u) => u.id === lesson.unitId)!
+  const exitTo = level ? `/learn?hsk=${level}` : '/learn'
+  if (!lesson || !isUnlocked({ lessons }, lesson.id)) return <Navigate to={exitTo} replace />
+  const unit = getUnit(lesson.unitId)!
   return (
     <LessonPlayer
       key={lesson.id}
@@ -33,14 +41,16 @@ export function LessonRoute() {
       lessonId={lesson.id}
       xp={repeat ? 5 : lesson.kind === 'test' ? 25 : 15}
       accent={unit.color}
-      exitTo="/learn"
+      exitTo={exitTo}
     />
   )
 }
 
 export function PracticeRoute() {
   const { mode = 'review' } = useParams()
-  const state = useApp.getState()
+  const words = useApp((s) => s.words)
+  const state = { words }
+  useSavedCourse(state)
   const exercises = useMemo(() => {
     const m = mode as PracticeMode
     const pool = m === 'mistakes' ? weakWords(state) : m === 'review' ? [...dueWords(state), ...learnedWords(state)] : learnedWords(state)

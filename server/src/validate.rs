@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 
-pub const MAX_SNAPSHOT_BYTES: usize = 256 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
+const MAX_WORDS: usize = 5050;
+const MAX_LESSONS: usize = 1500;
 /// Most XP one day of honest study can bring.
 const MAX_XP_PER_DAY: i64 = 2_000;
 
@@ -24,28 +26,34 @@ fn is_day(s: &str) -> bool {
 }
 
 fn is_word_key(id: &str) -> bool {
+    let slug = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    if let Some(body) = ["w4-", "w5-", "w6-"].iter().find_map(|prefix| id.strip_prefix(prefix)) {
+        return body.len() <= 80 && body.split('-').all(slug);
+    }
     id.strip_prefix("w-").is_some_and(|body| {
         let mut parts = body.split('-');
-        let slug = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
         parts.next().is_some_and(slug) && parts.next().is_none_or(slug) && parts.next().is_none() && body.len() <= 80
     })
 }
 
 fn is_lesson_key(id: &str) -> bool {
-    let (prefix, unit_max) = match id.strip_prefix("hsk") {
+    let (prefix, unit_max, lesson_max) = match id.strip_prefix("hsk") {
         Some(id) => match id.split_once('-') {
-            Some(("1", rest)) => (rest, 3),
-            Some(("2", rest)) => (rest, 10),
-            Some(("3", rest)) => (rest, 15),
+            Some(("1", rest)) => (rest, 3, 5),
+            Some(("2", rest)) => (rest, 10, 5),
+            Some(("3", rest)) => (rest, 15, 5),
+            Some(("4", rest)) => (rest, 10, 15),
+            Some(("5", rest)) => (rest, 13, 25),
+            Some(("6", rest)) => (rest, 25, 25),
             _ => return false,
         },
-        None => (id, 10),
+        None => (id, 10, 5),
     };
     let in_range = |s: &str, max| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
         && !s.starts_with('0') && s.parse::<u8>().is_ok_and(|n| n <= max);
     let Some((unit, lesson)) = prefix.strip_prefix('u').and_then(|s| s.split_once('-')) else { return false };
     in_range(unit, unit_max) && (matches!(lesson, "review" | "test")
-        || lesson.strip_prefix('l').is_some_and(|n| in_range(n, 5)))
+        || lesson.strip_prefix('l').is_some_and(|n| in_range(n, lesson_max)))
 }
 
 /// Checks a progress snapshot and reduces it to the figures the server itself relies on.
@@ -87,10 +95,10 @@ pub fn check(state: &Value, week: &[String]) -> Result<Summary, String> {
     }
     let words = state["words"].as_object().unwrap();
     let lessons = state["lessons"].as_object().unwrap();
-    if words.len() > 650 || words.iter().any(|(id, value)| !is_word_key(id) || !value.is_object()) {
+    if words.len() > MAX_WORDS || words.iter().any(|(id, value)| !is_word_key(id) || !value.is_object()) {
         return Err("words: invalid vocabulary progress".into());
     }
-    if lessons.len() > 300 || lessons.iter().any(|(id, value)| !is_lesson_key(id) || !value.is_object()) {
+    if lessons.len() > MAX_LESSONS || lessons.iter().any(|(id, value)| !is_lesson_key(id) || !value.is_object()) {
         return Err("lessons: invalid lesson progress".into());
     }
     Ok(Summary { xp, streak, week_xp })
@@ -140,6 +148,11 @@ mod tests {
         s["lessons"] = json!({ "u1-l1": { "times": 2 }, "hsk1-u3-review": {}, "hsk2-u10-l4": {}, "hsk3-u15-test": {} });
         assert!(check(&s, &week()).is_ok());
         s["lessons"]["hsk4-u1-l1"] = json!({});
+        s["lessons"]["hsk5-u13-test"] = json!({});
+        s["lessons"]["hsk6-u25-l25"] = json!({});
+        s["words"]["w6-hm5-kly-qaa"] = json!({ "correct": 1 });
+        assert!(check(&s, &week()).is_ok());
+        s["lessons"]["hsk6-u25-l26"] = json!({});
         assert!(check(&s, &week()).is_err());
         s["lessons"] = json!({});
         s["words"]["w-123-sense"] = json!(2);

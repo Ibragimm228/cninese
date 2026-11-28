@@ -4,7 +4,7 @@ import { Button } from '../components/Button'
 import { MicIcon, SpeakerIcon } from '../components/icons'
 import { hskLevels, wordByHanzi } from '../data/curriculum'
 import { pronunciation } from '../data/pronunciation'
-import type { HskLevel } from '../data/types'
+import type { FoundationLevel } from '../data/types'
 import { toneOf } from '../lib/pinyin'
 import { recordPitch, referenceContour } from '../lib/pitch'
 import { isHalfThird, pronunciationReviews, scorePhrase } from '../lib/pronunciation'
@@ -15,7 +15,7 @@ const toPath = (points: { x: number; y: number }[]) =>
   points.map((p, i) => `${i ? 'L' : 'M'}${8 + p.x * 164} ${47 - p.y * 38}`).join(' ')
 
 export default function Pronunciation() {
-  const [level, setLevel] = useState<HskLevel>(1)
+  const [level, setLevel] = useState<FoundationLevel>(1)
   return (
     <main className="layout-page layout-focus layout-standalone">
       <Link to="/practice" className="layout-back text-sm font-bold text-ink-soft">← Практика</Link>
@@ -32,7 +32,7 @@ export default function Pronunciation() {
   )
 }
 
-function PitchSession({ level }: { level: HskLevel }) {
+function PitchSession({ level }: { level: FoundationLevel }) {
   const [index, setIndex] = useState(0)
   const [result, setResult] = useState<ReturnType<typeof scorePhrase> | null>(null)
   const [recording, setRecording] = useState(false)
