@@ -2,14 +2,15 @@ import confetti from 'canvas-confetti'
 import clsx from 'clsx'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { CompanionCelebration, LessonBuddy, type LessonBuddyHandle } from '../components/Companion'
 import { ExerciseView, type ExResult } from '../components/exercises'
 import { AchievementIcon, BoltIcon, CheckIcon, ClockIcon, CloseIcon, FlameIcon, GemIcon, HeartIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
 import { advancedLevelFromId, getLesson, getUnit } from '../data/course'
-import { exerciseWordIds, generateLesson, generatePractice, type Exercise, type PracticeMode } from '../lib/exercises'
+import { exerciseWordIds, generateLesson, generatePractice, wordDrill, type Exercise, type PracticeMode } from '../lib/exercises'
+import { toneOf } from '../lib/pinyin'
 import { dueWords, isUnlocked, learnedWords, weakWords } from '../lib/progress'
 import { sfx } from '../lib/sounds'
 import { hasChineseVoice } from '../lib/speech'
@@ -48,6 +49,8 @@ function CourseLesson({ id }: { id: string }) {
 
 export function PracticeRoute() {
   const { mode = 'review' } = useParams()
+  const [params] = useSearchParams()
+  const wordId = mode === 'mistakes' ? params.get('word') : null
   const words = useApp((s) => s.words)
   const state = { words }
   useSavedCourse(state)
@@ -55,10 +58,15 @@ export function PracticeRoute() {
     const m = mode as PracticeMode
     const pool = m === 'mistakes' ? weakWords(state) : m === 'review' ? [...dueWords(state), ...learnedWords(state)] : learnedWords(state)
     const uniq = [...new Map(pool.map((w) => [w.id, w])).values()]
+    if (wordId) {
+      const word = uniq.find((item) => item.id === wordId)
+      return word ? wordDrill(word) : []
+    }
     return generatePractice(m, uniq, { voice: hasChineseVoice() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode])
-  return <LessonPlayer key={mode} exercises={exercises} xp={10} practice accent="#8b5cf6" exitTo="/practice" />
+  }, [mode, wordId])
+  if (!exercises.length && wordId) return <Navigate to="/stats" replace />
+  return <LessonPlayer key={wordId ?? mode} exercises={exercises} xp={wordId ? 5 : 10} practice accent="#8b5cf6" exitTo={wordId ? '/stats' : '/practice'} />
 }
 
 type Phase = 'play' | 'results' | 'streak' | 'achievements'
@@ -147,6 +155,7 @@ function LessonPlayer({
     }
     setChecked(pending_)
     setAnswered((a) => a + 1)
+    if (ex.type === 'tone') useApp.getState().recordTone(toneOf(ex.word.pinyin), pending_.ok)
     const ids = exerciseWordIds(ex)
     buddy.current?.react(pending_.ok, pending_.ok ? combo + 1 : 0)
     if (pending_.ok) {

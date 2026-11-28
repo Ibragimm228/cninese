@@ -26,6 +26,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
             onQuizComplete={(m) => {
               setComplete(true)
               addStat('charsWritten')
+              useApp.getState().recordCharacter(w.hanzi, m === 0)
               onChange({ ok: true, mistakes: m })
             }}
           />

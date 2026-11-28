@@ -80,7 +80,7 @@ function PitchSession({ level }: { level: FoundationLevel }) {
         const word = wordByHanzi.get(text)
         if (word) store.recordWord(word.id, ok)
       }
-      store.addStat('tonesCorrect', hits.filter(Boolean).length)
+      hits.forEach((ok, i) => store.recordTone(toneOf(syllables[i]), ok))
     }
     if (index === drills.length - 1) {
       setSaved(true)

@@ -19,7 +19,7 @@ const toXY = (p: { x: number; y: number }) => [24 + p.x * (W - 48), H / 2 - p.y 
 const path = (pts: { x: number; y: number }[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${toXY(p).join(' ')}`).join(' ')
 
 export function PitchTrainer({ dark = true, header = true }: { dark?: boolean; header?: boolean }) {
-  const addStat = useApp((s) => s.addStat)
+  const recordTone = useApp((s) => s.recordTone)
   const [set, setSet] = useState(0)
   const [tone, setTone] = useState(3)
   const [state, setState] = useState<'idle' | 'rec' | 'done' | 'error'>('idle')
@@ -46,10 +46,9 @@ export function PitchTrainer({ dark = true, header = true }: { dark?: boolean; h
       const r = scoreContour(c, tone)
       setResult(r)
       setState('done')
-      if (r.score >= 60) {
-        sfx.correct()
-        addStat('tonesCorrect')
-      } else sfx.wrong()
+      if (r.best !== null) recordTone(tone, r.score >= 60)
+      if (r.score >= 60) sfx.correct()
+      else sfx.wrong()
     } catch {
       setState('error')
     }

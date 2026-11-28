@@ -5,6 +5,7 @@ import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
 import { newProgress, review, type WordProgress } from './srs'
+import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
 
 export const MAX_HEARTS = 5
@@ -53,6 +54,8 @@ export type AppState = {
   achievements: Record<string, number>
   settings: Settings
   stats: Stats
+  toneAccuracy: Record<string, Accuracy>
+  characterAccuracy: Record<string, Accuracy>
 }
 
 export type LessonResult = {
@@ -80,6 +83,8 @@ type Actions = {
   setTheme: (theme: ThemeId) => void
   setSettings: (s: Partial<Settings>) => void
   recordWord: (wordId: string, ok: boolean) => void
+  recordTone: (tone: number, ok: boolean) => void
+  recordCharacter: (hanzi: string, ok: boolean) => void
   addReviewWord: (wordId: string) => void
   completeStory: (storyId: string, seconds: number) => boolean
   loseHeart: () => void
@@ -115,6 +120,8 @@ const initial: AppState = {
   localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
   achievements: {},
+  toneAccuracy: {},
+  characterAccuracy: {},
   settings: { sound: true, showPinyin: true, speechRate: 0.85 },
   stats: {
     lessonsCompleted: 0,
@@ -152,6 +159,11 @@ export const useApp = create<AppState & Actions>()(
             totalCorrect: st.stats.totalCorrect + (ok ? 1 : 0),
           },
         })),
+      recordTone: (tone, ok) => set((st) => ({
+        toneAccuracy: tally(st.toneAccuracy, String(tone), ok),
+        stats: { ...st.stats, tonesCorrect: st.stats.tonesCorrect + Number(ok) },
+      })),
+      recordCharacter: (hanzi, ok) => set((st) => ({ characterAccuracy: tally(st.characterAccuracy, hanzi, ok) })),
       loseHeart: () =>
         set((st) => ({
           hearts: Math.max(0, st.hearts - 1),

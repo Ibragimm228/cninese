@@ -78,7 +78,7 @@ export default function Tones() {
 }
 
 function ToneQuiz() {
-  const addStat = useApp((s) => s.addStat)
+  const recordTone = useApp((s) => s.recordTone)
   const voice = hasChineseVoice()
   const pool = allWords.filter(isSingleSyllable).filter((w) => toneOf(w.pinyin) !== 5)
   const [word, setWord] = useState<Word>(() => shuffle(pool)[0])
@@ -100,10 +100,9 @@ function ToneQuiz() {
     if (answer !== null) return
     setAnswer(t)
     const ok = t === correct
-    if (ok) {
-      sfx.correct()
-      addStat('tonesCorrect')
-    } else sfx.wrong()
+    recordTone(correct, ok)
+    if (ok) sfx.correct()
+    else sfx.wrong()
     setScore((s) => ({ ok: s.ok + (ok ? 1 : 0), total: s.total + 1, streak: ok ? s.streak + 1 : 0 }))
   }
 

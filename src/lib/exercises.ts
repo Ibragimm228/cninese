@@ -65,6 +65,10 @@ function choice(word: Word, direction: 'zh-ru' | 'ru-zh', pool?: Word[]): Exerci
   return { key: k('choice'), type: 'choice', word, direction, options: shuffle([word, ...distractors(word, 3, pool)]) }
 }
 
+export function wordDrill(word: Word) {
+  return [choice(word, 'zh-ru'), choice(word, 'ru-zh')]
+}
+
 function listen(word: Word, pool?: Word[]): Exercise {
   return { key: k('listen'), type: 'listen', word, options: shuffle([word, ...distractors(word, 3, pool, word.audio)]) }
 }

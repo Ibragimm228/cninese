@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { PageHeader } from '../components/AppShell'
 import { Button } from '../components/Button'
 import { AccountCard } from '../components/Account'
@@ -36,6 +36,7 @@ export default function Profile() {
   return (
     <div className="layout-page">
       <PageHeader title={s.name} />
+      <Link to="/stats" className="layout-back mb-3 font-bold text-red">Подробная статистика →</Link>
       <CompanionPicker />
       <AccountCard />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

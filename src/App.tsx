@@ -19,6 +19,7 @@ const Tones = lazy(() => import('./pages/Tones'))
 const Exam = lazy(() => import('./pages/Exam'))
 const League = lazy(() => import('./pages/League'))
 const Profile = lazy(() => import('./pages/Profile'))
+const Stats = lazy(() => import('./pages/Stats'))
 const LessonRoute = lazy(() => import('./pages/Lesson').then((m) => ({ default: m.LessonRoute })))
 const PracticeRoute = lazy(() => import('./pages/Lesson').then((m) => ({ default: m.PracticeRoute })))
 
@@ -58,6 +59,7 @@ function AppRoutes() {
           <Route path="/exam" element={<Exam />} />
           <Route path="/league" element={<League />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/stats" element={<Stats />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

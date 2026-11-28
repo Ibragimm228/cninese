@@ -30,6 +30,8 @@ const { exerciseWordIds, generatePractice } = await vite.ssrLoadModule('/src/lib
 const { dueWords } = await vite.ssrLoadModule('/src/lib/progress.ts')
 const { STORY_XP, todayXp, useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
 const { CHEST_GEMS, nextLeagueTier, settleLocalLeague } = await vite.ssrLoadModule('/src/lib/motivation.ts')
+const { activityWeeks } = await vite.ssrLoadModule('/src/lib/stats.ts')
+const { wordDrill } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 
 test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
   assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)
@@ -127,4 +129,24 @@ test('a finished league week promotes, demotes or holds, within the tier bounds'
   }
   assert.equal(nextLeagueTier(2, 1, 15, 100), 2)
   assert.equal(nextLeagueTier(0, 15, 15, 100), 0)
+})
+
+test('accuracy keeps wrong attempts and the activity grid does not count future days', () => {
+  const get = useApp.getState
+  get().reset()
+  get().recordTone(3, false)
+  get().recordTone(3, true)
+  get().recordCharacter('人', false)
+  assert.deepEqual(get().toneAccuracy, { 3: { correct: 1, total: 2 } })
+  assert.deepEqual(get().characterAccuracy, { 人: { correct: 0, total: 1 } })
+  const weeks = activityWeeks({ '2026-11-10': 15, '2026-11-12': 20 }, new Date(2026, 10, 11))
+  assert.equal(weeks.length, 12)
+  assert.deepEqual(weeks.at(-1).slice(0, 4).map(({ xp }) => xp), [0, 15, 0, null])
+})
+
+test('the one-word drill asks only about the selected word in both directions', () => {
+  const word = getCourse(1).words[0]
+  const drill = wordDrill(word)
+  assert.deepEqual(drill.map((ex) => ex.direction), ['zh-ru', 'ru-zh'])
+  assert.ok(drill.every((ex) => ex.word === word && ex.options.length === 4))
 })

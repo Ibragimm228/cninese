@@ -87,6 +87,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
     totals.current.total++
     if (ok) totals.current.correct++
     attempts.current.set(index, ok)
+    useApp.getState().recordCharacter(char, ok)
     useApp.getState().addStat('charsWritten')
     setAttempt({ mistakes, hinted })
   }
