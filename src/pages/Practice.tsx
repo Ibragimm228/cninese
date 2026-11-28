@@ -9,7 +9,7 @@ import { hasChineseVoice } from '../lib/speech'
 import { strength } from '../lib/srs'
 import { useApp } from '../lib/store'
 
-const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon]
+const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon]
 
 export default function Practice() {
   const s = useApp()
@@ -29,6 +29,7 @@ export default function Practice() {
     { id: 'sentences', title: 'Фразы', desc: 'Собери предложение', hanzi: '句', color: '#8b5cf6', shadow: '#6a3fd1' },
     { id: 'handwriting', title: 'Порядок черт', desc: 'Письмо по чертам · спринт на время', hanzi: '笔', color: '#bf2d22', shadow: '#862219' },
     { id: 'pronunciation', title: 'Голос и тоны', desc: 'Запиши слово или фразу · сравни мелодию', hanzi: '调', color: '#5270ba', shadow: '#344d91' },
+    { id: 'dialogues', title: 'Мини-диалоги', desc: 'Короткие сцены с твоим спутником', hanzi: '聊', color: '#93569c', shadow: '#703376' },
   ]
   return (
     <div className="mx-auto flex max-w-[1100px] gap-10 px-4 pt-6 md:px-8 md:pt-10">

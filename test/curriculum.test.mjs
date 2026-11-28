@@ -13,6 +13,66 @@ const { allWords, allSentences, hskLevels, lessons, lessonById, sentenceById, to
   await vite.ssrLoadModule('/src/data/curriculum.ts')
 const { buildExam, examScale, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
 const { themedMotion } = await vite.ssrLoadModule('/src/lib/theme.ts')
+const { handwritingDeck, strokeFeedback } = await vite.ssrLoadModule('/src/lib/handwriting.ts')
+const { dialogues, dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
+const { companions } = await vite.ssrLoadModule('/src/data/companions.ts')
+const { pronunciation } = await vite.ssrLoadModule('/src/data/pronunciation.ts')
+const { scorePhrase } = await vite.ssrLoadModule('/src/lib/pronunciation.ts')
+
+test('handwriting selects unique Han characters from learned HSK 1–3 words and has a starter deck', () => {
+  const words = ['中国', '游泳', '图书馆'].map((hanzi, i) => wordsByLevel[i + 1].find((word) => word.hanzi === hanzi))
+  const deck = handwritingDeck([...words, words[0]], 6)
+  assert.deepEqual(deck.map(({ char }) => char), [...'中国游泳图书'])
+  assert.equal(deck[4].word, words[2])
+  assert.ok(handwritingDeck([]).length > 0)
+  assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: true, mistakesOnStroke: 1 }), { number: 1, backwards: true, showHint: false })
+  assert.deepEqual(strokeFeedback({ strokeNum: 0, isBackwards: false, mistakesOnStroke: 2 }), { number: 1, backwards: false, showHint: true })
+})
+
+test('dialogues have three complete scenes per level, valid reply branches and localized companion reactions', () => {
+  assert.equal(new Set(dialogues.map((scene) => scene.id)).size, dialogues.length)
+  assert.deepEqual(hskLevels.map((level) => dialogues.filter((scene) => scene.level === level).length), [3, 3, 3])
+  function assertLine({ hanzi, pinyin, ru }) {
+    assert.match(hanzi, /\p{Script=Han}/u)
+    assert.match(pinyin, /[āáǎàēéěèīíǐìōóǒòūúǔù]/)
+    assert.match(ru, /\p{Script=Cyrillic}/u)
+  }
+  for (const scene of dialogues) {
+    assert.ok(scene.turns.length >= 2)
+    const levelWords = wordsByLevel[scene.level].filter((word) => word.hanzi.length > 1)
+    const prompts = scene.turns.map(({ prompt }) => prompt.hanzi)
+    assert.ok(levelWords.some((word) => prompts.some((text) => text.includes(word.hanzi))), scene.id)
+    for (const { prompt, replies, correct, hint } of scene.turns) {
+      assert.equal(new Set(replies.map(({ hanzi }) => hanzi)).size, 2)
+      assert.ok(replies[correct])
+      assert.ok(hint)
+      for (const line of [prompt, ...replies]) assertLine(line)
+    }
+  }
+  assert.deepEqual(Object.keys(dialogueReactions).sort(), companions.map(({ id }) => id).sort())
+  for (const { right, wrong } of Object.values(dialogueReactions)) {
+    assertLine(right)
+    assertLine(wrong)
+  }
+})
+
+test('pronunciation drills reference course words and segment two pitch contours around a pause', () => {
+  for (const level of hskLevels) for (const drill of pronunciation[level]) {
+    assert.equal((drill.spoken ?? drill.pinyin).split(' ').length, [...drill.hanzi].length)
+    for (const hanzi of drill.words) {
+      assert.ok(drill.hanzi.includes(hanzi))
+      assert.ok(hskLevels.some((l) => l <= level && wordsByLevel[l].some((word) => word.hanzi === hanzi)), hanzi)
+    }
+  }
+  const frames = Array.from({ length: 41 }, (_, i) => ({
+    t: i * 10,
+    hz: i < 18 ? 160 : i < 23 ? null : 120 * 2 ** ((i - 23) / 40),
+    level: i < 18 || i >= 23 ? .1 : 0,
+  }))
+  const scored = scorePhrase(frames, ['zhōng', 'guó'])
+  assert.deepEqual(scored.map(({ result }) => result?.best), [1, 2])
+  assert.deepEqual(scorePhrase([], ['zhōng', 'guó']).map(({ result }) => result), [null, null])
+})
 
 test('alternative lesson motion uses short tweens and respects reduced motion', () => {
   assert.equal(themedMotion('moli'), undefined)
