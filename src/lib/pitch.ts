@@ -51,7 +51,9 @@ function detectPitchJs(buf: Float32Array, sampleRate: number): { hz: number | nu
 export async function recordPitch(ms: number, onFrame: (f: PitchFrame) => void, signal?: AbortSignal): Promise<PitchFrame[]> {
   signal?.throwIfAborted()
   void loadPitchWasm()
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  })
   let ctx: AudioContext | undefined
   try {
     signal?.throwIfAborted()
@@ -59,6 +61,9 @@ export async function recordPitch(ms: number, onFrame: (f: PitchFrame) => void, 
     const an = audio.createAnalyser()
     an.fftSize = 2048
     audio.createMediaStreamSource(stream).connect(an)
+    const silence = audio.createGain()
+    silence.gain.value = 0
+    an.connect(silence).connect(audio.destination)
     const buf = new Float32Array(an.fftSize)
     const frames: PitchFrame[] = []
     const start = performance.now()
