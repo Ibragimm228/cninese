@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect } from 'react'
+import { Component, lazy, Suspense, useLayoutEffect, type ReactNode } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
@@ -28,6 +28,40 @@ function Loader() {
     <div className="grid min-h-dvh place-items-center bg-paper">
       <span className="animate-pulse font-brush text-6xl text-red">学</span>
     </div>
+  )
+}
+
+class RouteErrorBoundary extends Component<{ children: ReactNode; route: string }, { failed: boolean; route: string }> {
+  state = { failed: false, route: this.props.route }
+
+  static getDerivedStateFromProps({ route }: { route: string }, state: { route: string }) {
+    return route === state.route ? null : { failed: false, route }
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="layout-page layout-focus layout-standalone">
+        <h1 className="page-title">Не удалось открыть страницу</h1>
+        <p className="mt-4 text-ink-soft">Если ты без интернета, попробуй снова после подключения.</p>
+        <button type="button" className="layout-back mt-4 font-bold text-red" onClick={() => window.location.reload()}>
+          Перезагрузить страницу
+        </button>
+      </main>
+    )
+  }
+}
+
+function AppContent() {
+  const { key } = useLocation()
+  return (
+    <RouteErrorBoundary route={key}>
+      <AppRoutes />
+    </RouteErrorBoundary>
   )
 }
 
@@ -72,7 +106,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <ThemeSwitcher />
-        <AppRoutes />
+        <AppContent />
       </BrowserRouter>
     </MotionConfig>
   )

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { PassThrough } from 'node:stream'
 import { after, test } from 'node:test'
+import { createElement, Suspense } from 'react'
+import { renderToPipeableStream } from 'react-dom/server'
 import { createServer } from 'vite'
 
 const memory = new Map()
@@ -34,6 +37,51 @@ const { activityWeeks } = await vite.ssrLoadModule('/src/lib/stats.ts')
 const { wordDrill } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { reminderDue } = await vite.ssrLoadModule('/src/lib/pwa.ts')
 const { feedbackAllowed } = await vite.ssrLoadModule('/src/lib/sounds.ts')
+
+test('saved course renders available words when an advanced dictionary is unavailable', async () => {
+  const offline = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false },
+    appType: 'custom',
+    plugins: [{
+      name: 'missing-advanced-dictionary',
+      enforce: 'pre',
+      resolveId(id) {
+        if (id === './hsk6.txt?raw') return '\0missing-advanced-dictionary'
+      },
+      load(id) {
+        if (id === '\0missing-advanced-dictionary') throw new Error('offline')
+      },
+    }],
+  })
+  try {
+    const { useSavedCourse } = await offline.ssrLoadModule('/src/lib/useCourse.ts')
+    const { getCourse } = await offline.ssrLoadModule('/src/data/course.ts')
+    const { learnedWords } = await offline.ssrLoadModule('/src/lib/progress.ts')
+    const basic = getCourse(1).words[0]
+    const state = { words: { [basic.id]: {}, 'w4-test': {}, 'w6-test': {} } }
+    const Dictionary = () => {
+      useSavedCourse(state)
+      return learnedWords(state).map((word) => word.hanzi).join(' ')
+    }
+    const markup = await new Promise((resolve, reject) => {
+      const output = new PassThrough()
+      let html = ''
+      output.on('data', (chunk) => { html += chunk })
+      output.on('end', () => resolve(html))
+      const renderer = renderToPipeableStream(createElement(Suspense, null, createElement(Dictionary)), {
+        onAllReady: () => renderer.pipe(output),
+        onError: reject,
+      })
+    })
+    assert.ok(markup.includes(basic.hanzi))
+    assert.equal(getCourse(4).words.length, 600)
+    assert.equal(getCourse(6), undefined)
+  } finally {
+    await offline.close()
+  }
+})
 
 test('each companion story uses tappable vocabulary from its HSK level or earlier, with two comprehension questions', async () => {
   assert.equal(new Set(stories.map(({ id }) => id)).size, stories.length)

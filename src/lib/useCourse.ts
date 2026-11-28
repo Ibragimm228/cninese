@@ -15,7 +15,7 @@ export function useSavedCourse(progress: Pick<AppState, 'words'>) {
   const key = levels.join(',')
   let load = savedLoads.get(key)
   if (!load) {
-    load = Promise.all(levels.map(loadCourse))
+    load = Promise.allSettled(levels.map(loadCourse))
     savedLoads.set(key, load)
   }
   use(load)
