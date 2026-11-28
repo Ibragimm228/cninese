@@ -83,5 +83,6 @@ test('the original companion is selectable, has dialogue reactions and exports b
       .reduce((count, primitive) => count + model.accessors[primitive.indices].count / 3, 0))
   }
   assert.ok(triangles[0] >= 900000)
+  assert.ok(triangles[1] < 200000)
   assert.ok(triangles[1] < triangles[0] / 3)
 })

@@ -162,7 +162,7 @@ const ACTS: Record<string, Act> = {
       const brush = bump(u, 0.31, 0.74)
       c.add('upperarm_R', -0.10 * k, 0, -2.24 * k)
       c.add('forearm_R', -0.30 * k, 0, -1.78 * k + brush * 0.18)
-      c.add('hand_R', 0.43 * k, 0.28 * k, 0.17 * k)
+      c.add('hand_R', 0.51 * k, -0.33 * k, 0.17 * k)
       c.add('head', 0.05 * k, 0.18 * k, 0.10 * k)
       c.add('spine', 0, 0.12 * k, -0.05 * k)
     },
@@ -223,7 +223,8 @@ const specs: Record<CompanionId, Spec> = {
     acts: ['wakuwaku', 'munch', 'think'],
   },
   vazira: {
-    rest: { upperarm_L: [-0.24, 0, 0.03], forearm_L: [-0.49, 0, 0], hand_L: [0.38, 0, 0], upperarm_R: [0, 0, -0.04] },
+    rest: { upperarm_L: [-0.24, 0, 0.03], forearm_L: [-0.49, 0, 0], hand_L: [0.38, -0.08, 0.04],
+      upperarm_R: [0, 0, -0.045], forearm_R: [-0.10, 0, 0.03], hand_R: [0.09, 0.65, 0.02] },
     waveArm: 'R',
     cheerArms: ['R'],
     acts: ['selfie', 'hairAdjust', 'poseTurn', 'think'],
@@ -250,6 +251,8 @@ const TOON_PARS = /* glsl */ `
 varying vec3 vViewPosition;
 uniform vec3 uTint;
 uniform vec3 uRim;
+uniform float uNeon;
+uniform float uSheen;
 struct ToonMaterial { vec3 diffuseColor; };
 // two flat tones with a hard edge; cast shadows fall into the same shade tone instead of going grey
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
@@ -271,15 +274,21 @@ const TOON_RIM = /* glsl */ `
 		float rimEdge = smoothstep( 0.6, 0.66, 1.0 - max( dot( normal, rimView ), 0.0 ) );
 		float rimSide = smoothstep( 0.05, 0.3, normal.y * 0.7 - normal.x * 0.7 );
 		outgoingLight += ( diffuseColor.rgb * 0.3 + 0.14 ) * uRim * rimEdge * rimSide;
+		outgoingLight += uRim * uNeon * smoothstep( 0.44, 0.84, 1.0 - max( dot( normal, rimView ), 0.0 ) )
+			* smoothstep( 0.22, 0.70, -normal.x + 0.19 * normal.y );
+		float sheen = smoothstep( 0.73, 0.94, dot( normal, normalize( rimView + vec3( 0.58, 0.84, 0.36 ) ) ) );
+		outgoingLight += vec3( 0.15, 0.10, 0.20 ) * uSheen * sheen * sheen;
 	}
 	#include <opaque_fragment>
 `
 
-function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string, rim: string) {
+function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string, rim?: string, sheen = 0) {
   const m = new THREE.MeshToonMaterial({ color, vertexColors })
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTint = { value: new THREE.Color(tint) }
-    shader.uniforms.uRim = { value: new THREE.Color(rim) }
+    shader.uniforms.uRim = { value: new THREE.Color(rim ?? '#ffffff') }
+    shader.uniforms.uNeon = { value: rim ? 0.27 : 0 }
+    shader.uniforms.uSheen = { value: sheen }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_toon_pars_fragment>', TOON_PARS)
       .replace('#include <opaque_fragment>', TOON_RIM)
@@ -304,7 +313,7 @@ function stylise(root: THREE.Object3D) {
     const mesh = o as THREE.SkinnedMesh
     if (!mesh.isMesh) return
     const src = mesh.material as THREE.MeshStandardMaterial
-    const data = src.userData as { kind?: string; outline?: number; tint?: string; rim?: string }
+    const data = src.userData as { kind?: string; outline?: number; tint?: string; rim?: string; sheen?: number }
     const vertexColors = !!mesh.geometry.attributes.color
     mesh.frustumCulled = false
     if (data.kind === 'unlit') {
@@ -313,7 +322,7 @@ function stylise(root: THREE.Object3D) {
     }
     mesh.material = data.kind === 'metal'
       ? new THREE.MeshStandardMaterial({ color: src.color, vertexColors, metalness: 0.9, roughness: 0.3 })
-      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4', data.rim ?? '#ffffff')
+      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4', data.rim, data.sheen)
     mesh.castShadow = true
     mesh.receiveShadow = data.kind !== 'metal'
     if (data.outline && mesh.isSkinnedMesh) {
