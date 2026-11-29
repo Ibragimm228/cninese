@@ -123,6 +123,48 @@ test('a rejected progress upload is reported and a successful retry clears it', 
   assert.deepEqual(statuses, [true, false])
 })
 
+test('retrying a failed upload preserves unsent cards when another device saved at the same XP', async (t) => {
+  get().reset()
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-sync-base')
+  })
+  const attempts = []
+  let remote = { state: null, updatedAt: 0 }
+  let unavailable = false
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-retry', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json(remote)
+    const snapshot = JSON.parse(body)
+    attempts.push(snapshot)
+    if (unavailable) return Response.json({ error: 'server unavailable' }, { status: 503 })
+    if (snapshot.base !== remote.updatedAt) {
+      return Response.json({ error: 'progress changed on another device' }, { status: 409 })
+    }
+    remote = { state: snapshot.state, updatedAt: remote.updatedAt + 1 }
+    return Response.json({ updatedAt: remote.updatedAt })
+  })
+  await signIn('login', 'Test', 'example')
+  get().recordWord('w-g0w', true)
+  const card = get().words['w-g0w']
+  unavailable = true
+  await assert.rejects(push(), /server unavailable/)
+  unavailable = false
+  remote = { state: { xp: get().xp, words: {} }, updatedAt: 2 }
+
+  await assert.rejects(push(), /progress changed on another device/)
+  assert.equal(progressUploadFailed(), true)
+  assert.deepEqual(get().words['w-g0w'], card)
+  assert.equal(localStorage.getItem('moli-sync-base'), '1')
+
+  get().completeLesson({ xp: 15, correct: 1, total: 1, seconds: 10 })
+  await push()
+  assert.equal(progressUploadFailed(), false)
+  assert.equal(attempts.at(-1).base, 2)
+  assert.deepEqual(remote.state.words['w-g0w'], card)
+})
+
 test('the companions have dialogue reactions and both rigged LODs', async () => {
   for (const { id } of companions) {
     const reactions = dialogueReactions[id]

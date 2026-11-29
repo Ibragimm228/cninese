@@ -107,9 +107,11 @@ export async function pull(): Promise<void> {
 async function download(fromUpload: boolean): Promise<void> {
   if (!API || !session()) return
   const { state, updatedAt } = await call<{ state: Partial<AppState> | null; updatedAt: number }>('/api/progress')
-  localStorage.setItem(BASE, String(updatedAt))
   const current = useApp.getState()
-  if (state && (state.xp ?? 0) >= current.xp) {
+  const preferServer = state && (state.xp ?? 0) >= current.xp
+  if (fromUpload && uploadFailed && preferServer) throw new Error(STALE)
+  localStorage.setItem(BASE, String(updatedAt))
+  if (preferServer) {
     useApp.setState({
       ...state,
       words: state.words ? migrateWords(state.words) : current.words,
