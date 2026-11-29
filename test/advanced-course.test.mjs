@@ -123,7 +123,7 @@ test('a lesson only revisits earlier words in its level and vocabulary the learn
     for (const voice of [false, true]) {
       const exercises = generateLesson(first, { voice, progress: fresh })
       assert.deepEqual(exercises.filter((e) => e.type === 'intro').map((e) => e.word.id), first.newWordIds)
-      const graded = exercises.filter((e) => e.type !== 'intro')
+      const graded = exercises.filter((e) => e.type !== 'intro' && e.type !== 'build' && e.type !== 'fill')
       assert.ok(graded.length > 0)
       assert.ok(graded.flatMap(exerciseWordIds).every((id) => first.newWordIds.includes(id)))
     }
@@ -131,4 +131,21 @@ test('a lesson only revisits earlier words in its level and vocabulary the learn
     const progress = { words: { [seen]: {} } }
     assert.deepEqual(wordsBeforeLesson(second, progress).map((word) => word.id), [seen, ...first.newWordIds])
   }
+})
+
+test('a direct HSK 3 start keeps sentence exercises without scheduling context words', () => {
+  const course = getCourse(3)
+  const lessons = [course.lessons[0], course.lessons.find((lesson) => lesson.kind === 'test')]
+  for (const lesson of lessons) {
+    const exercises = generateLesson(lesson, { voice: false, progress: { words: {} } })
+    const sentences = exercises.filter((exercise) => exercise.type === 'build')
+    assert.ok(sentences.length > 0, lesson.id)
+    for (const exercise of sentences) assert.deepEqual(exerciseWordIds(exercise), [])
+  }
+
+  const sentence = getSentence(lessons[0].sentenceIds[0])
+  const blank = 0
+  const target = getSentenceToken(sentence.id, sentence.tokens[blank])
+  assert.ok(target)
+  assert.deepEqual(exerciseWordIds({ type: 'fill', sentence, blank }), [target.id])
 })

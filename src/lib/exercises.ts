@@ -162,8 +162,11 @@ export function exerciseWordIds(ex: Exercise): string[] {
     case 'speak':
       return ex.wordIds
     case 'build':
-    case 'fill':
-      return [...new Set(ex.sentence.tokens.map((t) => getSentenceToken(ex.sentence.id, t)?.id).filter((x): x is string => !!x))]
+      return []
+    case 'fill': {
+      const word = getSentenceToken(ex.sentence.id, ex.sentence.tokens[ex.blank])
+      return word ? [word.id] : []
+    }
     default:
       return [ex.word.id]
   }
@@ -172,13 +175,7 @@ export function exerciseWordIds(ex: Exercise): string[] {
 export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
   const unit = getUnit(lesson.unitId)!
   const prev = wordsBeforeLesson(lesson, opts.progress)
-  const availableWords = new Set([...prev.map(({ id }) => id), ...lesson.newWordIds])
-  const sentences = lesson.sentenceIds.map((id) => getSentence(id)!).filter((sentence) =>
-    (unit.level !== 2 && unit.level !== 3) || sentence.tokens.every((token) => {
-      const word = getSentenceToken(sentence.id, token)
-      return !word || availableWords.has(word.id)
-    }),
-  )
+  const sentences = lesson.sentenceIds.map((id) => getSentence(id)!)
   const out: Exercise[] = []
   const reviewCount = 2 + priorityChange(opts.progress?.reviewDrift)
   const reviewExercises = (words: Word[], pool: Word[]) =>

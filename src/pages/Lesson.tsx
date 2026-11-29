@@ -30,6 +30,7 @@ export function LessonRoute() {
 function CourseLesson({ id }: { id: string }) {
   const level = advancedLevelFromId(id)
   useCourseLevel(level ?? 1)
+  useSavedCourse(useApp.getState())
   const lesson = getLesson(id)
   const lessons = useApp((s) => s.lessons)
   const exercises = useMemo(() => (lesson ? generateLesson(lesson, { voice: hasChineseVoice(), progress: useApp.getState() }) : []), [lesson])
