@@ -375,8 +375,7 @@ export function resetLocalProgress(): Promise<void> {
 
 async function endSession(allDevices: boolean, resetProgress: boolean): Promise<void> {
   clearTimeout(timer)
-  const currentSession = session()
-  const token = currentSession?.token
+  const token = session()?.token
   // save what has not been uploaded yet, because the local copy is cleared below
   if (token) await push().catch(() => {
     const { localAccountId } = useApp.getState()
@@ -396,10 +395,10 @@ async function endSession(allDevices: boolean, resetProgress: boolean): Promise<
   syncBase = 0
   accountPreferencesPending = false
   // the account's progress stays on the server and must not be left for the next person on this browser
-  const { theme, reset } = useApp.getState()
-  const guestBackup = resetProgress ? null : localStorage.getItem(GUEST_STASH)
+  const { theme, reset, localAccountId } = useApp.getState()
+  const guestBackup = !resetProgress || localAccountId ? localStorage.getItem(GUEST_STASH) : null
   if (resetProgress) {
-    localStorage.removeItem(currentSession ? STASH + sessionOwner(currentSession) : GUEST_STASH)
+    localStorage.removeItem(localAccountId ? STASH + localAccountId : GUEST_STASH)
   }
   reset()
   if (guestBackup) {

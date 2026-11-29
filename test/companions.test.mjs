@@ -681,7 +681,7 @@ test('guest progress stays separate from an account backup and comes back on sig
   assert.equal(localStorage.getItem('moli-guest-progress'), null)
 })
 
-test('reset clears only the current learner’s backup', async (t) => {
+test('reset clears only the local owner’s backup and restores guest progress after an account reset', async (t) => {
   const accountId = 'reset-account'
   const guestKey = 'moli-guest-progress'
   const otherKey = 'moli-account-progress:other-reset-account'
@@ -691,29 +691,41 @@ test('reset clears only the current learner’s backup', async (t) => {
   t.after(() => {
     for (const key of [...keys, unrelated, 'moli-session']) localStorage.removeItem(key)
   })
+  let expired = false
   t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {
     if (url.endsWith('/api/login')) return Response.json({ token: 'reset-token', name: 'Learner', accountId })
     if (url.endsWith('/api/logout')) return new Response(null, { status: 204 })
     assert.ok(url.endsWith('/api/progress'))
+    if (expired) return Response.json({ error: 'session expired' }, { status: 401 })
     return method === 'PUT' ? new Response(null, { status: 503 }) : Response.json({ state: null, updatedAt: 0, accountId })
   })
-  get().reset()
-  await signIn('login', 'reset@example.com', 'new-password')
   localStorage.setItem(unrelated, 'keep')
-  for (const signedIn of [true, false]) {
-    assert.equal(Boolean(session()), signedIn)
+  for (const mode of ['signed-in', 'expired', 'guest']) {
+    get().reset()
+    expired = false
+    const ownsProgress = mode !== 'guest'
+    if (ownsProgress) await signIn('login', 'reset@example.com', 'new-password')
+    if (mode === 'expired') {
+      expired = true
+      await assert.rejects(pull(), /session expired/)
+      assert.equal(session(), null)
+      assert.equal(get().localAccountId, accountId)
+    }
     const progress = { xp: 30, lessons: { 'u1-l1': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { first: 1 } }
+    const guest = { xp: 20, lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { guest: 1 } }
     useApp.setState(progress)
     const backup = JSON.stringify(progress)
-    for (const key of keys) localStorage.setItem(key, backup)
+    localStorage.setItem(accountKey, backup)
+    localStorage.setItem(otherKey, backup)
+    localStorage.setItem(guestKey, JSON.stringify(guest))
     await resetLocalProgress()
     assert.equal(session(), null)
     assert.equal(get().localAccountId, null)
-    assert.equal(get().xp, 0)
-    assert.deepEqual(get().lessons, {})
-    assert.deepEqual(get().achievements, {})
-    assert.equal(localStorage.getItem(guestKey), signedIn ? backup : null)
-    assert.equal(localStorage.getItem(accountKey), signedIn ? null : backup)
+    assert.equal(get().xp, ownsProgress ? guest.xp : 0)
+    assert.deepEqual(get().lessons, ownsProgress ? guest.lessons : {})
+    assert.deepEqual(get().achievements, ownsProgress ? guest.achievements : {})
+    assert.equal(localStorage.getItem(guestKey), null)
+    assert.equal(localStorage.getItem(accountKey), ownsProgress ? null : backup)
     assert.equal(localStorage.getItem(otherKey), backup)
     assert.equal(localStorage.getItem(unrelated), 'keep')
   }
