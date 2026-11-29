@@ -204,6 +204,7 @@ export const useApp = create<AppState & Actions>()(
         return true
       },
       buyFreeze: () => {
+        get().syncStreak()
         const st = get()
         if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
         set({ ...advanceWallet(st), gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
