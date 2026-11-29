@@ -44,7 +44,7 @@ export default function League() {
   const daysLeft = 7 - Math.floor(elapsed)
 
   return (
-    <div className="mx-auto flex max-w-[1100px] gap-10 px-4 pt-6 md:px-8 md:pt-10">
+    <div className="layout-page layout-with-rail">
       <div className="min-w-0 flex-1">
         <PageHeader title="Лига Нефрита">
           <span className="rounded-full bg-paper-2 px-4 py-2 font-display text-sm font-semibold">Осталось {daysLeft} дн.</span>

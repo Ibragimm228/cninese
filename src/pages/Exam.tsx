@@ -55,9 +55,9 @@ export default function Exam() {
 
   if (!started)
     return (
-      <div className="mx-auto max-w-[1100px] px-4 pt-6 md:px-8 md:pt-10">
+      <div className="layout-page">
         <PageHeader title="Пробный HSK" />
-        <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
+        <div className="layout-tabs mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
           {hskLevels.map((value) => (
             <button type="button" key={value} aria-pressed={level === value} onClick={() => setLevel(value)}
               className={clsx('rounded-full border border-paper-3 px-4 py-2 text-sm font-bold', level === value ? 'bg-ink text-paper' : 'bg-card text-ink-soft')}>
@@ -65,8 +65,8 @@ export default function Exam() {
             </button>
           ))}
         </div>
-        <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-          <div className="exam-hero relative overflow-hidden rounded-[32px] bg-ink p-8 text-paper md:p-10">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-6">
+          <div className="exam-hero relative overflow-hidden rounded-[32px] bg-ink p-5 text-paper md:p-8">
             <span className="pointer-events-none absolute -right-6 -top-10 font-brush text-[220px] leading-none text-red/25">考</span>
             <h2 className="max-w-md font-display text-3xl font-bold leading-tight md:text-4xl">{max} баллов, проходной {pass}</h2>
             <ul className="mt-6 space-y-2 text-paper/70">
@@ -81,7 +81,7 @@ export default function Exam() {
               Начать тест
             </button>
           </div>
-          <div className="rounded-[32px] border-2 border-paper-3 bg-card p-8">
+          <div className="rounded-[32px] border-2 border-paper-3 bg-card p-5 md:p-8">
             <p className="font-display text-xs font-semibold uppercase tracking-[0.25em] text-ink-soft">Охват лексики</p>
             <div className="mt-4 flex items-end gap-2">
               <span className="font-display text-7xl font-bold text-jade">{coverage}%</span>
@@ -100,7 +100,7 @@ export default function Exam() {
 
   if (done)
     return (
-      <div className="mx-auto max-w-2xl px-4 pt-16 text-center">
+      <div className="layout-page layout-focus text-center">
         <motion.p initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className={clsx('font-display text-8xl font-bold', score >= pass ? 'text-jade' : 'text-red')}>
           {score}
         </motion.p>
@@ -122,7 +122,7 @@ export default function Exam() {
     )
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pt-8 md:pt-12">
+    <div className="layout-page layout-focus">
       <div className="mb-8 flex items-center gap-4">
         <span className="font-display text-xs font-bold uppercase tracking-widest text-ink-soft">{sections[q.section]}</span>
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-paper-3">

@@ -1,5 +1,4 @@
 import { Suspense } from 'react'
-import clsx from 'clsx'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Logo } from './Logo'
 import { ArrowUpRight } from './icons'
@@ -48,10 +47,10 @@ export function AppShell() {
 
       <div className="app-main">
         <header className="app-topbar">
-          <Logo className="md:hidden" />
+          <Logo className="app-topbar-logo" />
           <StatChips />
         </header>
-        <main key={pathname} className="app-scene pb-28 md:pb-10">
+        <main key={pathname} className="app-scene">
           <Suspense fallback={<div className="grid h-[60vh] place-items-center"><span className="animate-pulse font-brush text-5xl text-red">学</span></div>}>
             <Outlet />
           </Suspense>
@@ -60,9 +59,9 @@ export function AppShell() {
 
       <nav aria-label="Разделы" className="app-dock">
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} title={n.label} className={clsx('app-dock-link', n.to === '/league' && 'app-dock-link--wide')}>
+          <NavLink key={n.to} to={n.to} title={n.label} aria-label={n.label} className="app-dock-link">
             <span className="app-dock-glyph" aria-hidden="true">{n.hanzi}</span>
-            <span className="app-dock-text">{n.label}</span>
+            <span className="app-dock-text" aria-hidden="true">{n.to === '/characters' ? 'Словарь' : n.to === '/exam' ? 'HSK' : n.label}</span>
           </NavLink>
         ))}
       </nav>
@@ -72,7 +71,7 @@ export function AppShell() {
 
 export function PageHeader({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="layout-heading">
       <h1 className="page-title">{title}<span aria-hidden="true">.</span></h1>
       {children}
     </div>

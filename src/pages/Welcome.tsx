@@ -33,8 +33,8 @@ export default function Welcome() {
           ))}
         </div>
       </header>
-      <main className="welcome-main mx-auto grid w-full max-w-5xl flex-1 items-center gap-x-10 px-5 pb-10 md:grid-cols-[1fr_minmax(0,22rem)]">
-        <Companion3D key={step} ids={[GUIDES[step]]} className="welcome-guide h-44 w-full md:order-2 md:h-[26rem]" zoom={1.1} />
+      <main className="welcome-main layout-page layout-wide grid flex-1 items-center gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <Companion3D key={step} ids={[GUIDES[step]]} className="welcome-guide order-2 h-32 w-full md:h-[26rem]" zoom={1.1} />
         <AnimatePresence mode="wait">
           <motion.div
             key={step}

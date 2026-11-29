@@ -49,32 +49,48 @@ function detectPitchJs(buf: Float32Array, sampleRate: number): { hz: number | nu
 }
 
 export async function recordPitch(ms: number, onFrame: (f: PitchFrame) => void, signal?: AbortSignal): Promise<PitchFrame[]> {
-  await loadPitchWasm()
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-  const ctx = new AudioContext()
-  const src = ctx.createMediaStreamSource(stream)
-  const an = ctx.createAnalyser()
-  an.fftSize = 2048
-  src.connect(an)
-  const buf = new Float32Array(an.fftSize)
-  const frames: PitchFrame[] = []
-  const start = performance.now()
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      const t = performance.now() - start
-      if (t > ms || signal?.aborted) return resolve()
-      an.getFloatTimeDomainData(buf)
-      const { hz, level } = detectPitch(buf, ctx.sampleRate)
-      const f = { t, hz, level }
-      frames.push(f)
-      onFrame(f)
-      requestAnimationFrame(tick)
-    }
-    tick()
+  signal?.throwIfAborted()
+  void loadPitchWasm()
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   })
-  stream.getTracks().forEach((t) => t.stop())
-  void ctx.close()
-  return frames
+  let ctx: AudioContext | undefined
+  try {
+    signal?.throwIfAborted()
+    const audio = ctx = new AudioContext()
+    const an = audio.createAnalyser()
+    an.fftSize = 2048
+    audio.createMediaStreamSource(stream).connect(an)
+    const silence = audio.createGain()
+    silence.gain.value = 0
+    an.connect(silence).connect(audio.destination)
+    const buf = new Float32Array(an.fftSize)
+    const frames: PitchFrame[] = []
+    const start = performance.now()
+    await new Promise<void>((resolve) => {
+      let frame = 0
+      const stop = () => {
+        cancelAnimationFrame(frame)
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', stop)
+        resolve()
+      }
+      const timer = setTimeout(stop, ms)
+      signal?.addEventListener('abort', stop, { once: true })
+      const tick = () => {
+        an.getFloatTimeDomainData(buf)
+        const f = { t: performance.now() - start, ...detectPitch(buf, audio.sampleRate) }
+        frames.push(f)
+        onFrame(f)
+        frame = requestAnimationFrame(tick)
+      }
+      tick()
+    })
+    return frames
+  } finally {
+    stream.getTracks().forEach((track) => track.stop())
+    void ctx?.close()
+  }
 }
 
 /** Trim silence, convert to semitones relative to the speaker's median, normalise to 0..1 over time. */
@@ -100,16 +116,19 @@ const REF: Record<number, (x: number) => number> = {
   4: (x) => 0.7 - 1.5 * x,
 }
 
-export function referenceContour(tone: number, n = 40) {
-  const f = REF[tone] ?? (() => 0)
+const halfThirdContour = (x: number) => -0.2 - 0.6 * Math.min(1, x / 0.55)
+const toneContour = (tone: number, halfThird: boolean) => tone === 3 && halfThird ? halfThirdContour : REF[tone]
+
+export function referenceContour(tone: number, n = 40, halfThird = false) {
+  const f = toneContour(tone, halfThird) ?? (() => 0)
   return Array.from({ length: n }, (_, i) => ({ x: i / (n - 1), y: f(i / (n - 1)) }))
 }
 
 /** Classify a user contour by slope/shape; returns best-matching tone and a 0..100 score for the target. */
-export function scoreContour(points: { x: number; y: number }[], target: number) {
+export function scoreContour(points: { x: number; y: number }[], target: number, halfThird = false) {
   if (points.length < 4) return { best: null as number | null, score: 0 }
   const errs = [1, 2, 3, 4].map((tone) => {
-    const f = REF[tone]
+    const f = toneContour(tone, halfThird && target === 3)
     const pts = points.map((p) => p.y)
     const mean = pts.reduce((a, b) => a + b, 0) / pts.length
     const refMean = points.reduce((a, p) => a + f(p.x), 0) / points.length

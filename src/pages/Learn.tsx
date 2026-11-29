@@ -43,7 +43,7 @@ export default function Learn() {
 
       <div className="learn-pet"><CompanionCard /></div>
       <div className="learn-track">
-        <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
+        <div className="layout-tabs mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
           {hskLevels.map((value) => (
             <button key={value} type="button" aria-pressed={value === level}
               onClick={() => setSelectedLevel(value)}

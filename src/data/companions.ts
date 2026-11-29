@@ -8,6 +8,6 @@ export const companions = [
 export type Companion = (typeof companions)[number]
 export type CompanionId = Companion['id']
 
-export function companionFor(id: CompanionId) {
+export function companionFor(id: unknown) {
   return companions.find((companion) => companion.id === id) ?? companions[0]
 }

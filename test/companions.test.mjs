@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
 import { createServer } from 'vite'
 
@@ -15,16 +16,20 @@ Object.defineProperty(globalThis, 'window', {
 })
 
 const { localStorage } = window
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: localStorage })
 const vite = await createServer({
   configFile: false,
+  define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://example.test') },
   optimizeDeps: { noDiscovery: true },
   server: { middlewareMode: true, ws: false },
   appType: 'custom',
 })
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
+const { pull } = await vite.ssrLoadModule('/src/lib/sync.ts')
 const { dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
+const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const get = useApp.getState
 
 test('old saves keep their XP, streak and name and get the default companion', async () => {
@@ -59,4 +64,53 @@ test('selection persists independently and uses the existing lesson streak', asy
   assert.equal(second.streak, 1)
   assert.equal(second.goalReached, true)
   assert.equal(get().companionId, 'ichigo')
+})
+
+test('a stored removed companion falls back to the default without losing progress', async () => {
+  get().reset()
+  localStorage.setItem('moli-progress', JSON.stringify({
+    version: 1,
+    state: { companionId: 'vazira', name: 'Ли', xp: 45, streak: 3 },
+  }))
+  await useApp.persist.rehydrate()
+  assert.equal(get().companionId, companions[0].id)
+  assert.equal(get().name, 'Ли')
+  assert.equal(get().xp, 45)
+  assert.equal(get().streak, 3)
+})
+
+test('a synced removed companion falls back to the default without losing server progress', async (t) => {
+  get().reset()
+  get().setCompanion('anya')
+  localStorage.setItem('moli-session', JSON.stringify({ token: 'test-session' }))
+  t.after(() => localStorage.removeItem('moli-session'))
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'https://example.test/api/progress')
+    return Response.json({ state: { companionId: 'vazira', xp: 45, streak: 3 }, updatedAt: 1 })
+  })
+  await pull()
+  assert.equal(get().companionId, companions[0].id)
+  assert.equal(get().xp, 45)
+  assert.equal(get().streak, 3)
+})
+
+test('the companions have dialogue reactions and both rigged LODs', async () => {
+  for (const { id } of companions) {
+    const reactions = dialogueReactions[id]
+    assert.ok(reactions.right.hanzi && reactions.wrong.pinyin)
+
+    const triangles = []
+    for (const suffix of ['', '-lite']) {
+      const file = await readFile(new URL(`../public/models/${id}${suffix}.glb`, import.meta.url))
+      assert.equal(file.toString('ascii', 0, 4), 'glTF')
+      const model = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+      for (const name of ['root', 'head', 'hand_L', 'hand_R', 'prop', 'eyes_happy', 'mouth_open']) {
+        assert.ok(model.nodes.some((node) => node.name === name), `${name} is present in ${id}${suffix}`)
+      }
+      assert.ok(model.skins.length)
+      triangles.push(model.meshes.flatMap((mesh) => mesh.primitives)
+        .reduce((count, primitive) => count + model.accessors[primitive.indices].count / 3, 0))
+    }
+    assert.ok(triangles[1] < triangles[0] / 3)
+  }
 })

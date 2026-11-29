@@ -24,12 +24,12 @@ export default function Tones() {
   const [syl, setSyl] = useState(0)
   const s = SYLLABLES[syl]
   return (
-    <div className="mx-auto max-w-[1100px] px-4 pt-6 md:px-8 md:pt-10">
+    <div className="layout-page">
       <PageHeader title="Тоны" />
 
       <div className="mb-6 flex flex-wrap gap-2">
         {SYLLABLES.map((x, i) => (
-          <button key={x.base} onClick={() => setSyl(i)} className={clsx('rounded-2xl border-2 px-5 py-2 font-sans text-lg font-semibold', syl === i ? 'border-ink bg-ink text-paper' : 'border-paper-3 hover:border-ink')}>
+          <button key={x.base} aria-pressed={syl === i} onClick={() => setSyl(i)} className={clsx('layout-target rounded-2xl border-2 px-4 py-2 font-sans text-lg font-semibold', syl === i ? 'border-ink bg-ink text-paper' : 'border-paper-3 hover:border-ink')}>
             {x.base}
           </button>
         ))}

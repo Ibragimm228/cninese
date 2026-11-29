@@ -33,7 +33,7 @@ export default function Profile() {
     { icon: <span className="font-hanzi text-2xl font-semibold text-red">字</span>, value: learnedWords(s).length, label: 'слов изучено' },
   ]
   return (
-    <div className="mx-auto max-w-[1000px] px-4 pt-6 md:px-8 md:pt-10">
+    <div className="layout-page">
       <PageHeader title={s.name} />
       <CompanionPicker />
       <AccountCard />
@@ -90,9 +90,9 @@ export default function Profile() {
             <Button variant="ink" className="px-4 py-2.5" onClick={() => s.setName(name)}>OK</Button>
           </div>
           <label className="mt-5 block text-sm font-semibold text-ink-soft">Цель дня</label>
-          <div className="mt-1 grid grid-cols-4 gap-2">
+          <div className="layout-tabs mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Цель дня">
             {[10, 30, 50, 80].map((g) => (
-              <button key={g} onClick={() => s.setDailyGoal(g)} className={clsx('rounded-xl border-2 py-2 font-display text-sm font-bold', s.dailyGoal === g ? 'border-sky bg-sky-soft text-sky-dark' : 'border-paper-3')}>
+              <button key={g} aria-pressed={s.dailyGoal === g} onClick={() => s.setDailyGoal(g)} className={clsx('rounded-xl border-2 py-2 font-display text-sm font-bold', s.dailyGoal === g ? 'border-ink bg-ink text-paper' : 'border-paper-3')}>
                 {g} XP
               </button>
             ))}

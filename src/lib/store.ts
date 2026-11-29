@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
-import type { CompanionId } from '../data/companions'
+import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
 import { review, type WordProgress } from './srs'
 import type { ThemeId } from './theme'
@@ -221,7 +221,14 @@ export const useApp = create<AppState & Actions>()(
       },
       reset: () => set({ ...initial, heartsUpdatedAt: Date.now(), onboarded: true }),
     }),
-    { name: 'moli-progress', version: 1 },
+    {
+      name: 'moli-progress',
+      version: 1,
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<AppState> | undefined
+        return { ...current, ...saved, companionId: companionFor(saved?.companionId ?? current.companionId).id }
+      },
+    },
   ),
 )
 

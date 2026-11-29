@@ -9,7 +9,7 @@ import { hasChineseVoice } from '../lib/speech'
 import { strength } from '../lib/srs'
 import { useApp } from '../lib/store'
 
-const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon]
+const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon]
 
 export default function Practice() {
   const s = useApp()
@@ -27,9 +27,12 @@ export default function Practice() {
     { id: 'speaking', title: 'Говорение', desc: mic ? 'Вслух в микрофон' : 'Нужен Chrome', hanzi: '说', color: '#f08a00', shadow: '#b86400', disabled: !mic },
     { id: 'writing', title: 'Каллиграфия', desc: 'По чертам', hanzi: '写', color: '#e63b2e', shadow: '#b82a20' },
     { id: 'sentences', title: 'Фразы', desc: 'Собери предложение', hanzi: '句', color: '#8b5cf6', shadow: '#6a3fd1' },
+    { id: 'handwriting', title: 'Порядок черт', desc: 'Письмо по чертам · спринт на время', hanzi: '笔', color: '#bf2d22', shadow: '#862219' },
+    { id: 'pronunciation', title: 'Голос и тоны', desc: 'Запиши слово или фразу · сравни мелодию', hanzi: '调', color: '#5270ba', shadow: '#344d91' },
+    { id: 'dialogues', title: 'Мини-диалоги', desc: 'Короткие сцены с твоим спутником', hanzi: '聊', color: '#93569c', shadow: '#703376' },
   ]
   return (
-    <div className="mx-auto flex max-w-[1100px] gap-10 px-4 pt-6 md:px-8 md:pt-10">
+    <div className="layout-page layout-with-rail">
       <div className="min-w-0 flex-1">
         <PageHeader title="Практика" />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -43,7 +46,7 @@ export default function Practice() {
               transition={{ delay: i * 0.06 }}
               disabled={m.disabled}
               onClick={() => navigate(`/practice/${m.id}`)}
-              className={`mode-card group relative overflow-hidden rounded-[28px] p-6 text-left text-white transition-transform active:translate-y-1 disabled:opacity-45 ${m.big ? 'sm:col-span-2 sm:p-8' : ''}`}
+              className={`mode-card group relative overflow-hidden rounded-[28px] p-4 text-left transition-transform active:translate-y-1 disabled:opacity-60 md:p-6 ${m.big ? 'sm:col-span-2' : ''}`}
               style={{ '--m': m.color, '--m-shadow': m.shadow } as React.CSSProperties}
             >
               <span className="mode-hanzi absolute -bottom-6 -right-2 font-brush text-[130px] leading-none text-white/20">
@@ -51,7 +54,7 @@ export default function Practice() {
               </span>
               <Icon size={24} className="relative mb-3" />
               <h3 className={`relative font-display font-bold ${m.big ? 'text-3xl' : 'text-xl'}`}>{m.title}</h3>
-              <p className="mode-desc relative mt-1 text-white/85">{m.desc}</p>
+              <p className="mode-desc relative mt-1">{m.desc}</p>
             </motion.button>
             )
           })}
@@ -59,9 +62,9 @@ export default function Practice() {
 
         <div className="mt-4 grid grid-cols-3 gap-3" aria-label="Расписание повторений">
           {[['Сейчас', forecast.now], ['Завтра', forecast.tomorrow], ['За неделю', forecast.week]].map(([label, n]) => (
-            <div key={label} className="row-card rounded-2xl border-2 border-paper-3 bg-card px-4 py-3">
+            <div key={label} className="row-card rounded-2xl border-2 border-paper-3 bg-card px-2 py-3 sm:px-4">
               <p className="font-display text-2xl font-bold">{n}</p>
-              <p className="text-xs font-semibold uppercase tracking-widest text-ink-soft">{label}</p>
+              <p className="text-xs font-semibold text-ink-soft">{label}</p>
             </div>
           ))}
         </div>
