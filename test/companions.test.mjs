@@ -565,9 +565,14 @@ test('revoked or switched sessions cannot upload another account’s local progr
   get().reset()
   get().setName('Guest')
   get().recordWord('guest-word', true)
-  t.after(() => localStorage.removeItem('moli-session'))
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-account-progress:original')
+    localStorage.removeItem('moli-account-progress:other')
+  })
   const uploads = []
   let revoked = false
+  let newerServer = false
   t.mock.method(globalThis, 'fetch', async (url, { method, body, headers } = {}) => {
     const path = new URL(url).pathname
     const payload = body && JSON.parse(body)
@@ -579,9 +584,12 @@ test('revoked or switched sessions cannot upload another account’s local progr
     assert.equal(path, '/api/progress')
     const accountId = headers.Authorization.split(' ')[1]
     if (revoked) return Response.json({ error: 'session expired' }, { status: 401 })
-    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId })
+    if (method !== 'PUT') return Response.json(newerServer && accountId === 'original' ? {
+      state: { xp: 30, xpByDay: { [dayKey()]: 30 }, words: { 'server-word': review(undefined, true, Date.now()) } },
+      updatedAt: 2, accountId,
+    } : { state: null, updatedAt: 0, accountId })
     assert.equal(Object.hasOwn(payload.state, 'localAccountId'), false)
-    uploads.push([accountId, Object.keys(payload.state.words)])
+    uploads.push([accountId, Object.keys(payload.state.words).sort()])
     return Response.json({ updatedAt: 1 })
   })
   await signIn('register', 'original@example.com', 'some-password')
@@ -597,8 +605,12 @@ test('revoked or switched sessions cannot upload another account’s local progr
   await signIn('register', 'other@example.com', 'some-password')
   assert.deepEqual(uploads.at(-1), ['other', []])
   get().recordWord('other-word', true)
+  newerServer = true
   await signIn('login', 'original@example.com', 'some-password')
-  assert.deepEqual(uploads.at(-1), ['original', []])
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word', 'private-word', 'server-word']])
+  assert.equal(localStorage.getItem('moli-account-progress:original'), null)
+  await signIn('login', 'other@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['other', ['other-word']])
 })
 
 test('legacy usernames accept 24 Unicode code points without splitting astral characters', () => {

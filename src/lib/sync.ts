@@ -7,6 +7,7 @@ import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVer
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 const KEY = 'moli-session'
+const STASH = 'moli-account-progress:'
 const STALE = 'progress changed on another device'
 /** Fired on `window` when someone signs in or out. */
 export const SESSION_EVENT = 'moli-session'
@@ -215,6 +216,7 @@ async function upload(): Promise<void> {
       syncBase = result.updatedAt
       const chest = reconcileChest(useApp.getState(), sent, result)
       if (chest) applyUploadState(chest)
+      if (s.accountId) localStorage.removeItem(STASH + s.accountId)
       setUploadFailed(false)
       return
     } catch (e) {
@@ -233,22 +235,27 @@ async function upload(): Promise<void> {
 }
 
 /** Takes the server copy unless this device is further along (a tie goes to the server), otherwise uploads this one. */
-export async function pull(): Promise<void> {
+export async function pull(mergeOwnedProgress = false): Promise<void> {
   const s = session()
   if (!API || !s) return
   const { state, updatedAt, accountId } = await call<SavedProgress>('/api/progress')
   if (session()?.token !== s.token) return
   if (accountId) {
-    bindLocalProgress(accountId, !s.accountId ? sessionOwner(s) : undefined)
+    const legacy = !s.accountId ? sessionOwner(s) : undefined
+    if (legacy && !useApp.getState().localAccountId) applyUploadState({ localAccountId: legacy })
+    const recovered = bindLocalProgress(accountId, legacy)
+    if (legacy && recovered) mergeOwnedProgress = true
     if (!s.accountId) localStorage.setItem(KEY, JSON.stringify({ ...s, accountId }))
   }
+  const dataOwner = accountId ?? s.accountId
+  const hasStash = dataOwner && localStorage.getItem(STASH + dataOwner) !== null
   const current = useApp.getState()
   syncBase = updatedAt
   const remotePrefs = state && readPreferences(state)
   const preferAccount = accountPreferencesPending
   accountPreferencesPending = false
   const prefsOrder = remotePrefs ? (preferAccount ? 1 : comparePreferences(remotePrefs, current)) : 0
-  if (state && (state.xp ?? 0) >= current.xp) {
+  if (state && !mergeOwnedProgress && !hasStash && (state.xp ?? 0) >= current.xp) {
     const { economyUpdatedAt, localAccountId: _, ...progress } = state
     applyUploadState({
       ...progress,
@@ -272,23 +279,54 @@ export async function pull(): Promise<void> {
 
 function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
   const current = useApp.getState()
-  if (current.localAccountId && current.localAccountId !== accountId && current.localAccountId !== verifiedLegacyOwner) {
+  const currentOwner = current.localAccountId
+  if (currentOwner === accountId) return true
+  if (currentOwner && currentOwner === verifiedLegacyOwner) {
+    const backup = localStorage.getItem(STASH + currentOwner)
+    if (backup !== null) {
+      localStorage.setItem(STASH + accountId, backup)
+      localStorage.removeItem(STASH + currentOwner)
+    }
+    applyUploadState({ localAccountId: accountId })
+    return true
+  }
+  const ownStash = localStorage.getItem(STASH + accountId)
+  const legacyStash = verifiedLegacyOwner && localStorage.getItem(STASH + verifiedLegacyOwner)
+  const backup = ownStash ?? legacyStash
+  if (currentOwner) {
+    stashLocalProgress(currentOwner)
     current.reset()
   }
-  if (useApp.getState().localAccountId !== accountId) applyUploadState({ localAccountId: accountId })
+  if (backup) {
+    if (!ownStash && verifiedLegacyOwner) {
+      localStorage.setItem(STASH + accountId, backup)
+      localStorage.removeItem(STASH + verifiedLegacyOwner)
+    }
+    const recovered = JSON.parse(backup) as Partial<AppState>
+    applyUploadState({ ...recovered, words: migrateWords(recovered.words ?? {}), localAccountId: accountId })
+  } else {
+    applyUploadState({ localAccountId: accountId })
+  }
+  return !!backup
+}
+
+function stashLocalProgress(accountId: string) {
+  localStorage.setItem(STASH + accountId, JSON.stringify(snapshot()))
 }
 
 async function authenticate(path: string, credentials: Record<string, string>, existingAccount: boolean): Promise<Session> {
   const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
   const previous = session()
   if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: sessionOwner(previous) })
-  if (s.accountId) bindLocalProgress(s.accountId, path === '/api/upgrade-legacy' ? legacyOwner(s.name) : undefined)
+  const mergeOwnedProgress = s.accountId
+    ? bindLocalProgress(s.accountId, path === '/api/upgrade-legacy' ? legacyOwner(s.name) : undefined)
+    : false
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0
   accountPreferencesPending = existingAccount
   window.dispatchEvent(new Event(SESSION_EVENT))
-  await pull().catch(() => { if (owner === s.token) setUploadFailed(true) })
+  await pull(mergeOwnedProgress).catch(() => { if (owner === s.token) setUploadFailed(true) })
   return s
 }
 
@@ -319,7 +357,10 @@ export async function signOut(allDevices = false): Promise<void> {
   clearTimeout(timer)
   const token = session()?.token
   // save what has not been uploaded yet, because the local copy is cleared below
-  await push().catch(() => {})
+  await push().catch(() => {
+    const { localAccountId } = useApp.getState()
+    if (localAccountId && (!session() || session()?.token === token)) stashLocalProgress(localAccountId)
+  })
   if (allDevices && (!token || token !== session()?.token)) throw new Error('session expired')
   if (token && session()?.token === token) {
     const logout = call(allDevices ? '/api/logout-all' : '/api/logout', { method: 'POST' })
