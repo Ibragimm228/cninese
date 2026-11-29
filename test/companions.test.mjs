@@ -34,6 +34,26 @@ const { companionFor, companions } = await vite.ssrLoadModule('/src/data/compani
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const get = useApp.getState
 
+test('wallet IDs are generated and persisted without secure Web Crypto APIs', async (t) => {
+  const key = 'moli-wallet-device'
+  t.after(() => localStorage.removeItem(key))
+  const { advanceWallet, initialWallet } = await vite.ssrLoadModule('/src/lib/wallet.ts?without-random-uuid')
+  const { advanceWallet: advanceWithoutCrypto } = await vite.ssrLoadModule('/src/lib/wallet.ts?without-crypto')
+  let webCrypto = { getRandomValues: (bytes) => bytes.fill(0xab) }
+  t.mock.getter(globalThis, 'crypto', () => webCrypto)
+
+  const first = advanceWallet(initialWallet)
+  assert.equal(first.walletDeviceId, 'ab'.repeat(16))
+  assert.equal(localStorage.getItem(key), first.walletDeviceId)
+  assert.equal(advanceWallet(first).walletDeviceId, first.walletDeviceId)
+
+  localStorage.removeItem(key)
+  webCrypto = undefined
+  const fallback = advanceWithoutCrypto(initialWallet)
+  assert.match(fallback.walletDeviceId, /^[a-f0-9]{32}$/)
+  assert.equal(localStorage.getItem(key), fallback.walletDeviceId)
+})
+
 test('old saves keep their XP, streak and name and get the default companion', async () => {
   const lastActiveDay = dayKey()
   localStorage.setItem('moli-progress', JSON.stringify({

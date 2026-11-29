@@ -16,14 +16,23 @@ type Wallet = typeof initialWallet
 export type WalletVersion = Pick<Wallet, 'walletRev' | 'walletAt' | 'walletDeviceId'>
 type LegacyWallet = { economyUpdatedAt?: number | null }
 
+function createDeviceId() {
+  const webCrypto = globalThis.crypto
+  if (typeof webCrypto?.randomUUID === 'function') return webCrypto.randomUUID()
+  const bytes = typeof webCrypto?.getRandomValues === 'function'
+    ? webCrypto.getRandomValues(new Uint8Array(16))
+    : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 let deviceId: string | undefined
 function walletDeviceId() {
   if (deviceId) return deviceId
   try {
-    deviceId = localStorage.getItem('moli-wallet-device') || crypto.randomUUID()
+    deviceId = localStorage.getItem('moli-wallet-device') || createDeviceId()
     localStorage.setItem('moli-wallet-device', deviceId)
   } catch {
-    deviceId ??= crypto.randomUUID()
+    deviceId ??= createDeviceId()
   }
   return deviceId
 }
