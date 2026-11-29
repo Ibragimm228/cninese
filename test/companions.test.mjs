@@ -68,6 +68,31 @@ test('legacy completion is respected even with default settings and zero XP', as
   assert.equal(get().hskLevel, null)
 })
 
+test('any saved learning activity bypasses setup even without a completed lesson', async () => {
+  const activity = {
+    toneAccuracy: { 3: { correct: 0, total: 1 } },
+    characterAccuracy: { 人: { correct: 0, total: 1 } },
+    stats: { charsWritten: 1 },
+    stories: { 'story-1': true },
+    xpByDay: { '2026-11-29': 15 },
+    achievements: { writer: 123 },
+    bestStreak: 1,
+    streak: 1,
+    lastActiveDay: '2026-11-29',
+    reviewDrift: { at: 123, s: 0 },
+  }
+
+  for (const [field, value] of Object.entries(activity)) {
+    get().reset()
+    localStorage.setItem('moli-progress', JSON.stringify({
+      version: 3, state: { onboarded: false, [field]: value },
+    }))
+    await useApp.persist.rehydrate()
+    assert.equal(get().onboarded, true, field)
+    assert.deepEqual(get()[field], value, field)
+  }
+})
+
 test('wallet IDs are generated and persisted without secure Web Crypto APIs', async (t) => {
   const key = 'moli-wallet-device'
   t.after(() => localStorage.removeItem(key))

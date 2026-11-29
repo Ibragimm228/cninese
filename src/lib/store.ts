@@ -139,7 +139,11 @@ function unlockAchievements(s: AppState): string[] {
 }
 
 export function hasCompletedOnboarding(s: Partial<AppState>) {
-  return s.onboarded === true || (s.xp ?? 0) > 0 || Object.keys(s.lessons ?? {}).length > 0 || Object.keys(s.words ?? {}).length > 0
+  return s.onboarded === true
+    || (s.xp ?? 0) > 0 || (s.bestStreak ?? 0) > 0 || (s.streak ?? 0) > 0 || Boolean(s.lastActiveDay || s.reviewDrift)
+    || Object.values(s.stats ?? {}).some((count) => count > 0)
+    || [s.toneAccuracy, s.characterAccuracy, s.stories, s.xpByDay, s.words, s.lessons, s.achievements]
+      .some((records) => Object.keys(records ?? {}).length > 0)
 }
 
 export const useApp = create<AppState & Actions>()(
