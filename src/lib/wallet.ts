@@ -16,7 +16,7 @@ type Wallet = typeof initialWallet
 export type WalletVersion = Pick<Wallet, 'walletRev' | 'walletAt' | 'walletDeviceId'>
 type LegacyWallet = { economyUpdatedAt?: number | null }
 
-function createDeviceId() {
+export function createDeviceId() {
   const webCrypto = globalThis.crypto
   if (typeof webCrypto?.randomUUID === 'function') return webCrypto.randomUUID()
   const bytes = typeof webCrypto?.getRandomValues === 'function'

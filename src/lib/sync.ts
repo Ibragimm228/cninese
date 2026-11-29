@@ -1,6 +1,6 @@
-import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
 import { dayKey } from './date'
+import { comparePreferences, readPreferences } from './preferences'
 import { migrateWords } from './srs'
 import { hasCompletedOnboarding, useApp, type AppState } from './store'
 import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVersion } from './wallet'
@@ -59,9 +59,10 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
   const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
   const localWallet = readWallet(local)
   const remoteWallet = readWallet(remote)
+  const remotePrefs = readPreferences(remote)
   return {
     onboarded: local.onboarded || hasCompletedOnboarding(remote),
-    hskLevel: local.hskLevel ?? remote.hskLevel ?? null,
+    ...(comparePreferences(remotePrefs, local) > 0 ? remotePrefs : readPreferences(local)),
     words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
       ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
       correct: Math.max(a.correct, b.correct), wrong: Math.max(a.wrong, b.wrong), lapses: Math.max(a.lapses, b.lapses),
@@ -181,19 +182,25 @@ export async function pull(): Promise<void> {
   if (session()?.token !== token) return
   const current = useApp.getState()
   localStorage.setItem(BASE, String(updatedAt))
+  const remotePrefs = state && readPreferences(state)
+  const prefsOrder = remotePrefs ? comparePreferences(remotePrefs, current) : 0
   if (state && (state.xp ?? 0) >= current.xp) {
     const { economyUpdatedAt, ...progress } = state
-    useApp.setState({
+    applyUploadState({
       ...progress,
       onboarded: current.onboarded || hasCompletedOnboarding(state),
-      hskLevel: state.hskLevel ?? current.hskLevel,
       words: state.words ? migrateWords(state.words) : current.words,
       reviewDrift: state.reviewDrift ?? null,
       ...readWallet({ ...state, economyUpdatedAt }),
-      theme: current.theme,
-      companionId: companionFor(state.companionId ?? current.companionId).id,
+      ...(remotePrefs && prefsOrder > 0 ? remotePrefs : prefsOrder < 0 || current.prefsRev
+        ? readPreferences(current)
+        : readPreferences({ ...current, ...state, hskLevel: state.hskLevel ?? current.hskLevel, theme: current.theme })),
     })
-  } else await push()
+    if (prefsOrder < 0) await push()
+  } else {
+    if (remotePrefs && prefsOrder > 0) applyUploadState(remotePrefs)
+    await push()
+  }
 }
 
 export async function signIn(mode: 'login' | 'register', name: string, password: string): Promise<Session> {
@@ -270,8 +277,7 @@ export function startSync() {
     if (e.key === KEY && session()?.token !== owner) location.reload()
   })
   useApp.subscribe((s, prev) => {
-    // everything but the look of the site is saved, including the companion and settings
-    const changed = (Object.keys(s) as (keyof typeof s)[]).some((k) => k !== 'theme' && s[k] !== prev[k])
+    const changed = (Object.keys(s) as (keyof typeof s)[]).some((k) => s[k] !== prev[k])
     if (applyingUpload || !session() || !changed) return
     clearTimeout(timer)
     timer = setTimeout(() => void push().catch(() => {}), 2500)

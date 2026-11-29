@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
-import { companionFor, type CompanionId } from '../data/companions'
+import type { CompanionId } from '../data/companions'
 import type { HskLevel } from '../data/types'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
+import { advancePreferences, initialPreferences, readPreferences } from './preferences'
 import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
 import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
@@ -34,13 +35,8 @@ export type Stats = {
   secondsSpent: number
 }
 
-export type AppState = typeof initialWallet & {
-  name: string
+export type AppState = typeof initialWallet & typeof initialPreferences & {
   onboarded: boolean
-  dailyGoal: number
-  hskLevel: HskLevel | null
-  companionId: CompanionId
-  theme: ThemeId
   xp: number
   xpByDay: Record<string, number>
   streak: number
@@ -101,12 +97,8 @@ type Actions = {
 }
 
 const initial: AppState = {
-  name: 'Ученик',
+  ...initialPreferences,
   onboarded: false,
-  dailyGoal: 30,
-  hskLevel: null,
-  companionId: 'chrollo',
-  theme: 'moli',
   xp: 0,
   xpByDay: {},
   streak: 0,
@@ -150,12 +142,14 @@ export const useApp = create<AppState & Actions>()(
   persist(
     (set, get) => ({
       ...initial,
-      setName: (name) => set({ name: name.trim() || 'Ученик' }),
-      finishOnboarding: (name, goal, level) => set({ name: name.trim() || initial.name, onboarded: true, dailyGoal: goal, hskLevel: level }),
-      setHskLevel: (hskLevel) => set({ hskLevel }),
-      setDailyGoal: (dailyGoal) => set({ dailyGoal }),
-      setCompanion: (companionId) => set({ companionId }),
-      setTheme: (theme) => set({ theme }),
+      setName: (name) => set((st) => ({ name: name.trim() || initial.name, ...advancePreferences(st) })),
+      finishOnboarding: (name, goal, level) => set((st) => ({
+        name: name.trim() || initial.name, onboarded: true, dailyGoal: goal, hskLevel: level, ...advancePreferences(st),
+      })),
+      setHskLevel: (hskLevel) => set((st) => ({ hskLevel, ...advancePreferences(st) })),
+      setDailyGoal: (dailyGoal) => set((st) => ({ dailyGoal, ...advancePreferences(st) })),
+      setCompanion: (companionId) => set((st) => ({ companionId, ...advancePreferences(st) })),
+      setTheme: (theme) => set((st) => ({ theme, ...advancePreferences(st) })),
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       addReviewWord: (wordId) =>
         set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
@@ -293,7 +287,7 @@ export const useApp = create<AppState & Actions>()(
         const { economyUpdatedAt, ...saved } = (persisted ?? {}) as Partial<AppState> & { economyUpdatedAt?: number }
         return { ...current, ...saved, ...readWallet({ ...current, ...saved, walletAt: saved.walletAt, economyUpdatedAt }),
           onboarded: hasCompletedOnboarding(saved),
-          companionId: companionFor(saved.companionId ?? current.companionId).id }
+          ...readPreferences(saved) }
       },
     },
   ),

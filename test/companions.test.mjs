@@ -163,7 +163,7 @@ test('a stored removed companion falls back to the default without losing progre
 
 test('a synced removed companion falls back to the default without losing server progress', async (t) => {
   get().reset()
-  get().setCompanion('anya')
+  useApp.setState({ companionId: 'anya' })
   localStorage.setItem('moli-session', JSON.stringify({ token: 'test-session' }))
   t.after(() => localStorage.removeItem('moli-session'))
   t.mock.method(globalThis, 'fetch', async (url) => {
@@ -303,6 +303,48 @@ test('retrying a failed upload merges reviews even if the other device saves aga
   assert.equal(get().chestReceipt, 2)
   await push()
   assert.equal(get().gems, 340)
+})
+
+test('a stale lesson upload preserves the whole newer preference bundle on retry', async (t) => {
+  get().reset()
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-sync-base')
+  })
+  let remote = { state: null, updatedAt: 0 }
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-prefs', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json(remote)
+    const { base, state } = JSON.parse(body)
+    if (base !== remote.updatedAt) return Response.json({ error: 'progress changed on another device' }, { status: 409 })
+    remote = { state, updatedAt: base + 1 }
+    return Response.json({ updatedAt: remote.updatedAt })
+  })
+  await signIn('login', 'Test', 'example')
+  const baseline = get()
+  for (const [method, args] of [
+    ['finishOnboarding', ['Student', 40, 2]],
+    ['setHskLevel', [4]], ['setDailyGoal', [70]], ['setName', ['Updated']],
+    ['setTheme', ['void']], ['setCompanion', ['anya']],
+  ]) {
+    const previous = get().prefsRev
+    get()[method](...args)
+    assert.equal(get().prefsRev, previous + 1)
+  }
+  const keys = ['name', 'dailyGoal', 'hskLevel', 'theme', 'companionId', 'prefsRev', 'prefsAt', 'prefsDeviceId']
+  const prefs = Object.fromEntries(keys.map((key) => [key, get()[key]]))
+  await push()
+  useApp.setState(baseline)
+  localStorage.setItem('moli-sync-base', '1')
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  assert.equal(get().prefsRev, baseline.prefsRev)
+  await push()
+  for (const key of keys) {
+    assert.equal(get()[key], prefs[key], key)
+    assert.equal(remote.state[key], prefs[key], key)
+  }
+  assert.equal(remote.state.lessons['u1-l1'].times, 1)
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
