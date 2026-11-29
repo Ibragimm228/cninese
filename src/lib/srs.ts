@@ -49,12 +49,9 @@ export function newProgress(now = Date.now()): WordProgress {
 
 function hasLegacyReview(word: TransitionalProgress) {
   const { fsrs, fsrsReviewedAt, lastSeen } = word
-  const { reps, ease, interval } = legacySchedule(fsrs)
   return (fsrsReviewedAt !== undefined && lastSeen > fsrsReviewedAt)
     || (fsrs.state === State.New && word.correct + word.wrong > 0)
-    || (Number.isFinite(word.reps) && word.reps !== reps)
-    || (Number.isFinite(word.interval) && word.interval !== interval)
-    || (Number.isFinite(word.ease) && word.ease !== ease)
+    || (Number.isFinite(word.reps) && word.reps !== legacySchedule(fsrs).reps)
 }
 
 export function migrateWords(words: Record<string, TransitionalProgress | LegacyProgress>): Record<string, WordProgress> {

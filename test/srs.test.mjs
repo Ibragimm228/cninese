@@ -129,6 +129,21 @@ test('rebuilds stale FSRS memory after an old client grades a hybrid snapshot', 
   assert.deepEqual(migrateWords({ early }).early, early)
 })
 
+test('server float rounding does not make FSRS memory look stale', () => {
+  const card = {
+    ...review(undefined, false, now),
+    ease: 1.4723436324999999,
+    fsrs: { ...review(undefined, false, now).fsrs, difficulty: 9.11062547, stability: 2.60724275 },
+  }
+  const roundTripped = JSON.parse(JSON.stringify(card).replace('1.4723436324999999', '1.4723436325'))
+  assert.notEqual(roundTripped.ease, card.ease)
+  for (const word of [roundTripped, { ...roundTripped, fsrsReviewedAt: undefined }]) {
+    const hydrated = migrateWords({ word }).word
+    assert.deepEqual(hydrated.fsrs, card.fsrs)
+    assert.equal(hydrated.due, card.due)
+  }
+})
+
 test('drift predicts before observing the label, shares state across words, and resets the following day', () => {
   const card = review(undefined, true, now - day)
   const p = baseRecall(card, now)
