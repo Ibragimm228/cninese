@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useApp } from '../lib/store'
 import { isTheme, themes, type ThemeId } from '../lib/theme'
@@ -7,17 +7,18 @@ export function ThemeSwitcher() {
   const theme = useApp((s) => (isTheme(s.theme) ? s.theme : 'moli'))
   const setTheme = useApp((s) => s.setTheme)
   const [open, setOpen] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
   const current = themes.find((t) => t.id === theme)!
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
-    const close = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
+    const node = dialog.current
+    node?.showModal()
+    return () => node?.close()
   }, [open])
 
   const pick = (id: ThemeId, e: MouseEvent) => {
@@ -54,7 +55,7 @@ export function ThemeSwitcher() {
         <span aria-hidden="true">{current.hanzi}</span>
       </button>
       {open && (
-        <div className="theme-sheet" role="dialog" aria-modal="true" aria-label="Выбор дизайна">
+        <dialog ref={dialog} className="theme-sheet" aria-label="Выбор дизайна" onCancel={(event) => { event.preventDefault(); setOpen(false) }}>
           <header>
             <span>Дизайн</span>
             <button type="button" autoFocus onClick={() => setOpen(false)} aria-label="Закрыть">×</button>
@@ -69,7 +70,7 @@ export function ThemeSwitcher() {
               </button>
             ))}
           </div>
-        </div>
+        </dialog>
       )}
     </>
   )

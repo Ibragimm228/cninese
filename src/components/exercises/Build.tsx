@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { LayoutGroup, motion } from 'framer-motion'
-import { useEffect, useMemo, useState } from 'react'
-import { tokenWord } from '../../data/curriculum'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getSentenceToken } from '../../data/course'
 import type { Exercise } from '../../lib/exercises'
 import { speak } from '../../lib/speech'
 import { sfx } from '../../lib/sounds'
@@ -14,6 +14,7 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
   const rate = useApp((s) => s.settings.speechRate)
   const tiles = useMemo(() => ex.tiles.map((t, i) => ({ id: `${ex.key}-${i}`, text: t })), [ex])
   const [picked, setPicked] = useState<string[]>([])
+  const bank = useRef<HTMLDivElement>(null)
   const zh = ex.direction !== 'zh-ru'
   const text = ex.sentence.tokens.join('')
 
@@ -38,21 +39,30 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
     setPicked((p) => {
       if (p.includes(id)) return p.filter((x) => x !== id)
       const t = tiles.find((x) => x.id === id)!
-      if (zh && tokenWord(t.text)) void speak(t.text, rate)
+      if (zh && getSentenceToken(ex.sentence.id, t.text)) void speak(t.text, rate)
       return [...p, id]
     })
   }
 
-  const Tile = ({ id, textValue }: { id: string; textValue: string }) => {
-    const w = zh ? tokenWord(textValue) : undefined
+  const tile = (id: string, textValue: string, selected = false) => {
+    const w = zh ? getSentenceToken(ex.sentence.id, textValue) : undefined
     return (
       <motion.button
+        key={id}
         layoutId={id}
         type="button"
-        onClick={() => toggle(id)}
+        aria-label={selected ? `Убрать: ${textValue}` : undefined}
+        onClick={(event) => {
+          toggle(id)
+          if (event.detail === 0) requestAnimationFrame(() => {
+            const button = bank.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+            if (button) button.focus()
+            else bank.current?.focus()
+          })
+        }}
         transition={{ type: 'spring', damping: 26, stiffness: 420 }}
         className={clsx(
-          'card3d flex flex-col items-center px-3.5 py-2',
+          'card3d layout-target flex flex-col items-center px-3.5 py-2',
           zh ? 'min-w-12' : 'text-[17px] font-semibold',
         )}
       >
@@ -85,7 +95,7 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
             <SpeakButton text={text} size="md" />
             <div className="relative rounded-2xl border-2 border-paper-3 bg-card px-5 py-3">
               <span className="absolute -left-[9px] top-5 size-4 rotate-45 border-b-2 border-l-2 border-paper-3 bg-card" />
-              <HanziLine tokens={ex.sentence.tokens} size="md" />
+              <HanziLine sentenceId={ex.sentence.id} tokens={ex.sentence.tokens} size="md" />
             </div>
           </>
         ) : (
@@ -105,10 +115,10 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
           style={{ backgroundImage: 'linear-gradient(transparent 63px, #e0d7c5 63px, #e0d7c5 65px, transparent 65px)', backgroundSize: '100% 66px' }}
         >
           {picked.map((id) => (
-            <Tile key={id} id={id} textValue={tiles.find((t) => t.id === id)!.text} />
+            tile(id, tiles.find((t) => t.id === id)!.text, true)
           ))}
         </div>
-        <div className="mt-8 flex flex-wrap justify-center gap-2">
+        <div ref={bank} tabIndex={-1} className="mt-8 flex flex-wrap justify-center gap-2">
           {tiles.map((t) =>
             picked.includes(t.id) ? (
               <span
@@ -121,7 +131,7 @@ export function BuildEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { ty
                 </span>
               </span>
             ) : (
-              <Tile key={t.id} id={t.id} textValue={t.text} />
+              tile(t.id, t.text)
             ),
           )}
         </div>

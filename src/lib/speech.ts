@@ -33,7 +33,7 @@ export function onVoicesChanged(cb: () => void) {
   }
 }
 
-export function speak(text: string, rate = 0.85): Promise<void> {
+export function speak(text: string, rate = 0.85, timeout = 4000): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return resolve()
     const synth = window.speechSynthesis
@@ -43,9 +43,13 @@ export function speak(text: string, rate = 0.85): Promise<void> {
     const v = chineseVoice()
     if (v) u.voice = v
     u.rate = rate
-    u.onend = () => resolve()
-    u.onerror = () => resolve()
+    const stop = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(stop, timeout)
+    u.onend = stop
+    u.onerror = stop
     synth.speak(u)
-    setTimeout(resolve, 4000)
   })
 }

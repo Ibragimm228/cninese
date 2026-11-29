@@ -1,6 +1,6 @@
 import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
-import { addDays, dayKey } from './date'
+import { dayKey } from './date'
 import { useApp } from './store'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
@@ -14,7 +14,9 @@ export const SESSION_EVENT = 'moli-session'
 export const syncAvailable = !!API
 
 export type Session = { token: string; name: string }
-export type LeagueRow = { name: string; xp: number; me: boolean }
+export type LeagueRow = { name: string; xp: number; me: boolean; rank: number }
+export type WeeklyLeague = { week: string; tier: number; movement: number; rows: LeagueRow[] }
+export type QuestStatus = { day: string; xp: number; lesson: boolean; claimed: boolean; reward: number }
 
 export function session(): Session | null {
   try {
@@ -22,12 +24,6 @@ export function session(): Session | null {
   } catch {
     return null
   }
-}
-
-export function weekKeys(): string[] {
-  const d = new Date()
-  const start = addDays(dayKey(d), -((d.getDay() + 6) % 7))
-  return Array.from({ length: 7 }, (_, i) => addDays(start, i))
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -47,21 +43,42 @@ let timer: ReturnType<typeof setTimeout> | undefined
 /** Whose progress this tab holds; another tab may have signed in as someone else since. */
 let owner = session()?.token
 
-export async function push(): Promise<void> {
+let writes = Promise.resolve()
+
+function write(operation: () => Promise<void>) {
+  const next = writes.then(operation)
+  writes = next.catch(() => {})
+  return next
+}
+
+export function push(): Promise<void> {
+  return write(() => upload())
+}
+
+async function upload(retry = true): Promise<void> {
   if (!API || !owner || session()?.token !== owner) return
   try {
-    const body = { state: snapshot(), week: weekKeys(), base: Number(localStorage.getItem(BASE) ?? 0) }
-    const { updatedAt } = await call<{ updatedAt: number }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+    const body = { state: snapshot(), offset: timezoneOffset(), base: Number(localStorage.getItem(BASE) ?? 0) }
+    const token = owner
+    const { updatedAt, chestBonus = 0, chestReceipt = null } = await call<{ updatedAt: number; chestBonus?: number; chestReceipt?: number | null }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+    if (session()?.token !== token) return
     localStorage.setItem(BASE, String(updatedAt))
+    if (chestBonus || chestReceipt !== useApp.getState().chestReceipt) {
+      useApp.setState((s) => ({ gems: s.gems + chestBonus, chestReceipt }))
+    }
   } catch (e) {
     // another device saved first: catch up with it instead of overwriting its lessons
-    if (e instanceof Error && e.message === STALE) await pull()
+    if (retry && e instanceof Error && e.message === STALE) await download(true)
     else throw e
   }
 }
 
 /** Takes the server copy unless this device is further along (a tie goes to the server), otherwise uploads this one. */
 export async function pull(): Promise<void> {
+  await download(false)
+}
+
+async function download(fromUpload: boolean): Promise<void> {
   if (!API || !session()) return
   const { state, updatedAt } = await call<{ state: (Record<string, unknown> & { xp?: number }) | null; updatedAt: number }>('/api/progress')
   localStorage.setItem(BASE, String(updatedAt))
@@ -69,10 +86,12 @@ export async function pull(): Promise<void> {
   if (state && (state.xp ?? 0) >= current.xp) {
     useApp.setState({
       ...state,
+      chestReceipt: typeof state.chestReceipt === 'number' ? state.chestReceipt : null,
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,
     })
-  } else await push()
+  } else if (fromUpload) await upload(false)
+  else await push()
 }
 
 export async function signIn(mode: 'login' | 'register', name: string, password: string): Promise<Session> {
@@ -101,8 +120,32 @@ export async function signOut(): Promise<void> {
   window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
-export function leagueTable(): Promise<LeagueRow[]> {
-  return call<LeagueRow[]>(`/api/league?week=${weekKeys()[0]}`)
+export async function leagueTable(): Promise<WeeklyLeague> {
+  await push()
+  return call<WeeklyLeague>(`/api/league/weekly?offset=${timezoneOffset()}`)
+}
+
+const timezoneOffset = () => -new Date().getTimezoneOffset()
+
+export function questStatus(): Promise<QuestStatus> {
+  return call<QuestStatus>(`/api/quests?offset=${timezoneOffset()}`)
+}
+
+export function claimChest(): Promise<void> {
+  const token = session()?.token
+  clearTimeout(timer)
+  return write(async () => {
+    if (!token || session()?.token !== token) throw new Error('session changed')
+    await upload()
+    if (session()?.token !== token) throw new Error('session changed')
+    const { day, gems, updatedAt } = await call<{ day: string; gems: number; updatedAt: number }>('/api/chest/claim', {
+      method: 'POST',
+      body: JSON.stringify({ day: dayKey(), offset: timezoneOffset() }),
+    })
+    if (session()?.token !== token) throw new Error('session changed')
+    localStorage.setItem(BASE, String(updatedAt))
+    useApp.setState({ chestDay: day, chestReceipt: updatedAt, gems })
+  })
 }
 
 export function submitExamResult(level: HskLevel, score: number): Promise<unknown> {

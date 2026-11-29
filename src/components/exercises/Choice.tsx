@@ -182,7 +182,7 @@ export function FillEx({ ex, locked, onChange }: ExProps<Extract<Exercise, { typ
     <div>
       <ExTitle>Заполни пропуск</ExTitle>
       <div className="mb-3 rounded-3xl border-2 border-paper-3 bg-card p-6">
-        <HanziLine tokens={ex.sentence.tokens} blank={ex.blank} blankContent={sel !== null ? ex.options[sel].hanzi : undefined} />
+        <HanziLine sentenceId={ex.sentence.id} tokens={ex.sentence.tokens} blank={ex.blank} blankContent={sel !== null ? ex.options[sel].hanzi : undefined} />
         <p className="mt-4 text-ink-soft">{ex.sentence.ru}</p>
       </div>
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">

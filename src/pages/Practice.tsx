@@ -2,17 +2,19 @@ import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/AppShell'
 import { RightRail } from '../components/RightRail'
-import { HeadphonesIcon, MicIcon, PenIcon, RefreshIcon, SpeechIcon, TargetIcon } from '../components/icons'
+import { BookIcon, HeadphonesIcon, MicIcon, PenIcon, RefreshIcon, SpeechIcon, TargetIcon } from '../components/icons'
 import { dueLabel, dueWords, learnedWords, reviewForecast, weakWords } from '../lib/progress'
 import { canRecognize } from '../lib/recognition'
 import { hasChineseVoice } from '../lib/speech'
 import { strength } from '../lib/srs'
 import { useApp } from '../lib/store'
+import { useSavedCourse } from '../lib/useCourse'
 
-const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon]
+const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon, BookIcon]
 
 export default function Practice() {
   const s = useApp()
+  useSavedCourse(s)
   const navigate = useNavigate()
   const due = dueWords(s)
   const weak = weakWords(s)
@@ -30,6 +32,7 @@ export default function Practice() {
     { id: 'handwriting', title: 'Порядок черт', desc: 'Письмо по чертам · спринт на время', hanzi: '笔', color: '#bf2d22', shadow: '#862219' },
     { id: 'pronunciation', title: 'Голос и тоны', desc: 'Запиши слово или фразу · сравни мелодию', hanzi: '调', color: '#5270ba', shadow: '#344d91' },
     { id: 'dialogues', title: 'Мини-диалоги', desc: 'Короткие сцены с твоим спутником', hanzi: '聊', color: '#93569c', shadow: '#703376' },
+    { id: 'reader', title: 'Чтение', desc: 'Истории спутников · HSK 1–6', hanzi: '读', color: '#19746c', shadow: '#15504b' },
   ]
   return (
     <div className="layout-page layout-with-rail">

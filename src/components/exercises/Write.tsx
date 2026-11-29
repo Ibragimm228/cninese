@@ -11,6 +11,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
   const ref = useRef<HanziWriterHandle>(null)
   const [mistakes, setMistakes] = useState(0)
   const [complete, setComplete] = useState(false)
+  const [skipped, setSkipped] = useState(false)
   const [size] = useState(() => Math.min(300, window.innerWidth - 64))
   return (
     <div>
@@ -26,6 +27,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
             onQuizComplete={(m) => {
               setComplete(true)
               addStat('charsWritten')
+              useApp.getState().recordCharacter(w.hanzi, m === 0)
               onChange({ ok: true, mistakes: m })
             }}
           />
@@ -48,22 +50,23 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
           )}
           {!complete && (
             <div className="flex gap-2">
-              <button type="button" onClick={() => ref.current?.demo()} className="rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink">
+              <button type="button" onClick={() => ref.current?.demo()} className="layout-target rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink">
                 Показать
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setComplete(true)
-                  onChange({ ok: true, mistakes: 0 })
+                  setSkipped(true)
+                  onChange({ ok: true, skipped: true })
                 }}
-                className="rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink"
+                className="layout-target rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink"
               >
                 Не могу писать сейчас
               </button>
             </div>
           )}
-          {complete && <p className="font-display text-lg font-bold text-jade">Отлично написано!</p>}
+          {complete && <p role="status" className="font-display text-lg font-bold">{skipped ? 'Письмо пропущено. Нажми «Далее».' : 'Отлично написано!'}</p>}
         </div>
       </div>
     </div>

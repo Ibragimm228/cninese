@@ -7,10 +7,13 @@ import { shuffle } from '../lib/exercises'
 import { handwritingDeck, handwritingReviews, strokeFeedback } from '../lib/handwriting'
 import { learnedWords } from '../lib/progress'
 import { useApp } from '../lib/store'
+import { useSavedCourse } from '../lib/useCourse'
 
 const SPEED_SECONDS = 60
 
 export default function Handwriting() {
+  const words = useApp((s) => s.words)
+  useSavedCourse({ words })
   const [run, setRun] = useState<{ speed: boolean; id: number } | null>(null)
   const sequence = useRef(0)
   return (
@@ -84,6 +87,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
     totals.current.total++
     if (ok) totals.current.correct++
     attempts.current.set(index, ok)
+    useApp.getState().recordCharacter(char, ok)
     useApp.getState().addStat('charsWritten')
     setAttempt({ mistakes, hinted })
   }

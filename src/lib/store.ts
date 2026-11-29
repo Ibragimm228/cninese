@@ -3,17 +3,21 @@ import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
 import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
-import { review, type WordProgress } from './srs'
+import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
+import { newProgress, review, type WordProgress } from './srs'
+import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
 
 export const MAX_HEARTS = 5
 const HEART_REGEN_MS = 20 * 60 * 1000
 export const REFILL_COST = 350
+export const STORY_XP = 15
 
 export type LessonRecord = { times: number; bestAccuracy: number; lastAt: number }
 
 export type Settings = {
   sound: boolean
+  haptics?: boolean
   showPinyin: boolean
   speechRate: number
 }
@@ -44,14 +48,21 @@ export type AppState = {
   hearts: number
   heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
+  stories: Record<string, true>
+  chestDay: string | null
+  chestReceipt: number | null
+  localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
   achievements: Record<string, number>
   settings: Settings
   stats: Stats
+  toneAccuracy: Record<string, Accuracy>
+  characterAccuracy: Record<string, Accuracy>
 }
 
 export type LessonResult = {
   lessonId?: string
+  storyId?: string
   xp: number
   correct: number
   total: number
@@ -74,10 +85,16 @@ type Actions = {
   setTheme: (theme: ThemeId) => void
   setSettings: (s: Partial<Settings>) => void
   recordWord: (wordId: string, ok: boolean) => void
+  recordTone: (tone: number, ok: boolean) => void
+  recordCharacter: (hanzi: string, ok: boolean) => void
+  addReviewWord: (wordId: string) => void
+  completeStory: (storyId: string, seconds: number) => boolean
   loseHeart: () => void
   regenHearts: () => void
   refillHearts: () => boolean
   buyFreeze: () => boolean
+  openChest: () => boolean
+  settleLeague: (week: string) => void
   addStat: (key: keyof Stats, n?: number) => void
   completeLesson: (r: LessonResult) => CompletionOutcome
   syncStreak: () => void
@@ -100,9 +117,15 @@ const initial: AppState = {
   hearts: MAX_HEARTS,
   heartsUpdatedAt: Date.now(),
   lessons: {},
+  stories: {},
+  chestDay: null,
+  chestReceipt: null,
+  localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
   achievements: {},
-  settings: { sound: true, showPinyin: true, speechRate: 0.85 },
+  toneAccuracy: {},
+  characterAccuracy: {},
+  settings: { sound: true, haptics: true, showPinyin: true, speechRate: 0.85 },
   stats: {
     lessonsCompleted: 0,
     perfectLessons: 0,
@@ -128,6 +151,8 @@ export const useApp = create<AppState & Actions>()(
       setCompanion: (companionId) => set({ companionId }),
       setTheme: (theme) => set({ theme }),
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
+      addReviewWord: (wordId) =>
+        set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
       recordWord: (wordId, ok) =>
         set((st) => ({
           words: { ...st.words, [wordId]: review(st.words[wordId], ok) },
@@ -137,6 +162,11 @@ export const useApp = create<AppState & Actions>()(
             totalCorrect: st.stats.totalCorrect + (ok ? 1 : 0),
           },
         })),
+      recordTone: (tone, ok) => set((st) => ({
+        toneAccuracy: tally(st.toneAccuracy, String(tone), ok),
+        stats: { ...st.stats, tonesCorrect: st.stats.tonesCorrect + Number(ok) },
+      })),
+      recordCharacter: (hanzi, ok) => set((st) => ({ characterAccuracy: tally(st.characterAccuracy, hanzi, ok) })),
       loseHeart: () =>
         set((st) => ({
           hearts: Math.max(0, st.hearts - 1),
@@ -158,10 +188,21 @@ export const useApp = create<AppState & Actions>()(
       },
       buyFreeze: () => {
         const st = get()
-        if (st.gems < 200 || st.freezes >= 2) return false
-        set({ gems: st.gems - 200, freezes: st.freezes + 1 })
+        if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
+        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
         return true
       },
+      openChest: () => {
+        const state = get()
+        const day = dayKey()
+        if (state.chestDay === day || dailyQuests(state, day).some((q) => q.progress < q.target)) return false
+        set({ chestDay: day, gems: state.gems + CHEST_GEMS })
+        return true
+      },
+      settleLeague: (week) => set((state) => {
+        const next = settleLocalLeague(state, week)
+        return next === state.localLeague ? state : { localLeague: next }
+      }),
       addStat: (key, n = 1) => set((st) => ({ stats: { ...st.stats, [key]: st.stats[key] + n } })),
       syncStreak: () => {
         const st = get()
@@ -176,6 +217,11 @@ export const useApp = create<AppState & Actions>()(
           set({ streak: 0 })
         }
       },
+      completeStory: (storyId, seconds) => {
+        if (get().stories[storyId]) return false
+        get().completeLesson({ storyId, xp: STORY_XP, correct: 0, total: 0, seconds })
+        return true
+      },
       completeLesson: (r) => {
         get().syncStreak()
         const st = get()
@@ -187,7 +233,7 @@ export const useApp = create<AppState & Actions>()(
         const goalReached = prevToday < st.dailyGoal && todayXp >= st.dailyGoal
         const accuracy = r.total ? r.correct / r.total : 1
         const perfect = r.total > 0 && r.correct === r.total
-        const gemsEarned = 5 + (perfect ? 10 : 0) + (goalReached ? 20 : 0)
+        const gemsEarned = (r.storyId ? 0 : 5 + (perfect ? 10 : 0)) + (goalReached ? 20 : 0)
         const lessons = { ...st.lessons }
         if (r.lessonId) {
           const prev = lessons[r.lessonId]
@@ -206,9 +252,10 @@ export const useApp = create<AppState & Actions>()(
           lastActiveDay: today,
           gems: st.gems + gemsEarned,
           lessons,
+          stories: r.storyId ? { ...st.stories, [r.storyId]: true } : st.stories,
           stats: {
             ...st.stats,
-            lessonsCompleted: st.stats.lessonsCompleted + 1,
+            lessonsCompleted: st.stats.lessonsCompleted + (r.storyId ? 0 : 1),
             perfectLessons: st.stats.perfectLessons + (perfect ? 1 : 0),
             secondsSpent: st.stats.secondsSpent + r.seconds,
           },

@@ -1,4 +1,5 @@
-import { allSentences, allWords, sentenceById, tokenWord, units, unitOfWord, wordById } from '../data/curriculum'
+import { advancedLevelFromId, getCourse, getSentence, getSentenceToken, getUnit, getWord, getWordUnit } from '../data/course'
+import { allSentences, allWords } from '../data/curriculum'
 import type { Lesson, Sentence, Word } from '../data/types'
 import { applyTone, stripTones, toneOf } from './pinyin'
 import { wordsBeforeLesson } from './progress'
@@ -47,7 +48,7 @@ function conflicts(a: Word, b: Word) {
 }
 
 function distractors(word: Word, n: number, pool: Word[] = allWords, context?: string): Word[] {
-  const sameUnit = unitOfWord.get(word.id)?.words ?? []
+  const sameUnit = getWordUnit(word.id)?.words ?? []
   const candidates = [...new Set([...shuffle(pool), ...shuffle(sameUnit), ...shuffle(allWords)])]
   const out: Word[] = []
   for (const c of candidates) {
@@ -62,6 +63,10 @@ export const isSingleSyllable = (w: Word) => Array.from(w.hanzi).length === 1 &&
 
 function choice(word: Word, direction: 'zh-ru' | 'ru-zh', pool?: Word[]): Exercise {
   return { key: k('choice'), type: 'choice', word, direction, options: shuffle([word, ...distractors(word, 3, pool)]) }
+}
+
+export function wordDrill(word: Word) {
+  return [choice(word, 'zh-ru'), choice(word, 'ru-zh')]
 }
 
 function listen(word: Word, pool?: Word[]): Exercise {
@@ -104,9 +109,10 @@ function build(sentence: Sentence, direction: 'ru-zh' | 'zh-ru' | 'listen'): Exe
 
 function fill(sentence: Sentence): Exercise | null {
   if (sentence.tokens.length < 2) return null
-  const candidates = sentence.tokens.map((t, i) => [t, i] as const).filter(([t]) => (tokenWord(t)?.ru.length ?? 0) > 0)
+  const candidates = sentence.tokens.map((t, i) => [t, i] as const).filter(([t]) => (getSentenceToken(sentence.id, t)?.ru.length ?? 0) > 0)
+  if (!candidates.length) return null
   const [token, blank] = candidates[Math.floor(Math.random() * candidates.length)]
-  const word = tokenWord(token)!
+  const word = getSentenceToken(sentence.id, token)!
   const opts = distractors(word, 3).filter((d) => !sentence.tokens.includes(d.hanzi))
   return { key: k('fill'), type: 'fill', sentence, blank, options: shuffle([word, ...opts]) }
 }
@@ -120,7 +126,7 @@ function speakWord(word: Word): Exercise {
 }
 
 function speakSentence(sentence: Sentence): Exercise {
-  const words = sentence.tokens.map((t) => tokenWord(t))
+  const words = sentence.tokens.map((t) => getSentenceToken(sentence.id, t))
   return {
     key: k('speak'),
     type: 'speak',
@@ -141,20 +147,20 @@ export function exerciseWordIds(ex: Exercise): string[] {
       return ex.wordIds
     case 'build':
     case 'fill':
-      return ex.sentence.tokens.map((t) => tokenWord(t)?.id).filter((x): x is string => !!x)
+      return ex.sentence.tokens.map((t) => getSentenceToken(ex.sentence.id, t)?.id).filter((x): x is string => !!x)
     default:
       return [ex.word.id]
   }
 }
 
 export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
-  const unit = units.find((u) => u.id === lesson.unitId)!
+  const unit = getUnit(lesson.unitId)!
   const prev = wordsBeforeLesson(lesson)
-  const sentences = lesson.sentenceIds.map((id) => sentenceById.get(id)!)
+  const sentences = lesson.sentenceIds.map((id) => getSentence(id)!)
   const out: Exercise[] = []
 
   if (lesson.kind === 'learn') {
-    const fresh = lesson.newWordIds.map((id) => wordById.get(id)!)
+    const fresh = lesson.newWordIds.map((id) => getWord(id)!)
     const pool = [...fresh, ...prev.slice(-12)]
     fresh.forEach((w, i) => {
       out.push({ key: k('intro'), type: 'intro', word: w })
@@ -209,11 +215,13 @@ export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
 export type PracticeMode = 'review' | 'mistakes' | 'listening' | 'writing' | 'sentences' | 'speaking'
 
 export function generatePractice(mode: PracticeMode, words: Word[], opts: GenOptions): Exercise[] {
-  const base = words.length >= 4 ? words : allWords.slice(0, 12)
+  const base = words.length ? words : allWords.slice(0, 12)
   const pick = sample(base, 10)
   const out: Exercise[] = []
   const knownHanzi = new Set(base.map((w) => w.hanzi))
-  const sentences = allSentences.filter((s) => s.tokens.every((t) => knownHanzi.has(t)))
+  const levels = [...new Set(base.map((word) => advancedLevelFromId(word.id)))]
+  const source = [...allSentences, ...levels.flatMap((level) => level ? getCourse(level)?.units.flatMap((u) => u.sentences) ?? [] : [])]
+  const sentences = source.filter((s) => s.tokens.every((t) => knownHanzi.has(t)))
   switch (mode) {
     case 'listening':
       if (!opts.voice) return generatePractice('review', words, opts)
@@ -247,7 +255,7 @@ export function generatePractice(mode: PracticeMode, words: Word[], opts: GenOpt
         else out.push(choice(w, i % 2 ? 'ru-zh' : 'zh-ru', base))
       })
       for (const w of pick.filter(isSingleSyllable).slice(0, 2)) out.push(tone(w))
-      out.push(match(pick.slice(0, 5)))
+      if (pick.length > 1) out.push(match(pick.slice(0, 5)))
       if (pick.length > 5) out.push(match(pick.slice(5, 10)))
       for (const s of sample(sentences, 2)) out.push(build(s, 'ru-zh'))
       return shuffle(out)

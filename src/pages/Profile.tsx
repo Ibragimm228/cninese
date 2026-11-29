@@ -1,16 +1,18 @@
 import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { PageHeader } from '../components/AppShell'
 import { Button } from '../components/Button'
 import { AccountCard } from '../components/Account'
 import { CompanionPicker } from '../components/Companion'
+import { PwaSettings } from '../components/PwaSettings'
 import { AchievementIcon, BoltIcon, FlameIcon, GemIcon, HeartIcon, SnowIcon, TrophyIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
+import { advancedLessonCount } from '../data/course'
 import { lessons } from '../data/curriculum'
 import { lastNDays, weekdayShort } from '../lib/date'
-import { learnedWords } from '../lib/progress'
+import { FREEZE_COST, MAX_FREEZES } from '../lib/motivation'
 import { hasChineseVoice } from '../lib/speech'
 import { useApp } from '../lib/store'
 import { session, signOut } from '../lib/sync'
@@ -29,12 +31,13 @@ export default function Profile() {
   const stats = [
     { icon: <FlameIcon size={28} />, value: s.streak, label: 'дней подряд' },
     { icon: <BoltIcon size={28} />, value: s.xp, label: 'всего XP' },
-    { icon: <TrophyIcon size={28} className="text-gold" />, value: `${done}/${lessons.length}`, label: 'уроков' },
-    { icon: <span className="font-hanzi text-2xl font-semibold text-red">字</span>, value: learnedWords(s).length, label: 'слов изучено' },
+    { icon: <TrophyIcon size={28} className="text-gold" />, value: `${done}/${lessons.length + advancedLessonCount}`, label: 'уроков' },
+    { icon: <span className="font-hanzi text-2xl font-semibold text-red">字</span>, value: Object.keys(s.words).length, label: 'слов изучено' },
   ]
   return (
     <div className="layout-page">
       <PageHeader title={s.name} />
+      <Link to="/stats" className="layout-back mb-3 font-bold text-red">Подробная статистика →</Link>
       <CompanionPicker />
       <AccountCard />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -98,21 +101,24 @@ export default function Profile() {
             ))}
           </div>
           <Toggle label="Звуковые эффекты" value={s.settings.sound} onChange={(v) => s.setSettings({ sound: v })} />
+          <Toggle label="Вибрация при ответе" value={s.settings.haptics ?? true} onChange={(v) => s.setSettings({ haptics: v })} />
+          <p className="mt-2 text-xs text-ink-soft">Звук и вибрация ответов отключаются при системном уменьшении движения.</p>
           <Toggle label="Показывать пиньинь" value={s.settings.showPinyin} onChange={(v) => s.setSettings({ showPinyin: v })} />
           <label className="mt-5 block text-sm font-semibold text-ink-soft">Скорость озвучки: {s.settings.speechRate.toFixed(2)}×</label>
           <input type="range" min={0.5} max={1.2} step={0.05} value={s.settings.speechRate} onChange={(e) => s.setSettings({ speechRate: Number(e.target.value) })} className="mt-2 w-full accent-red" />
           {!hasChineseVoice() && <p className="mt-3 rounded-xl bg-gold/20 p-3 text-sm">В браузере не найден китайский голос, озвучка может не работать. Лучше всего — Chrome, Edge или Safari.</p>}
         </div>
         <div className="flex flex-col gap-6">
+          <PwaSettings />
           <div className="rounded-3xl border-2 border-paper-3 bg-card p-6">
             <h2 className="flex items-center gap-2 font-display text-lg font-bold">Магазин <GemIcon size={20} /> <span className="text-sky">{s.gems}</span></h2>
             <div className="mt-4 flex items-center gap-3">
               <SnowIcon size={36} />
               <div className="flex-1">
                 <p className="font-semibold">Заморозка серии</p>
-                <p className="text-sm text-ink-soft">Сохранит серию, если пропустишь день. У тебя: {s.freezes}/2</p>
+                <p className="text-sm text-ink-soft">Сохранит серию, если пропустишь день. У тебя: {s.freezes}/{MAX_FREEZES}</p>
               </div>
-              <Button variant="sky" className="px-4 py-2.5" disabled={s.gems < 200 || s.freezes >= 2} onClick={() => s.buyFreeze()}>200</Button>
+              <Button variant="sky" className="px-4 py-2.5" aria-label={`Купить заморозку серии за ${FREEZE_COST} кристаллов`} disabled={s.gems < FREEZE_COST || s.freezes >= MAX_FREEZES} onClick={() => s.buyFreeze()}>{FREEZE_COST} <GemIcon size={16} /></Button>
             </div>
             <div className="mt-4 flex items-center gap-3">
               <HeartIcon size={36} className="shrink-0 text-wrong" />
@@ -143,7 +149,7 @@ export default function Profile() {
 
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button onClick={() => onChange(!value)} className="mt-5 flex w-full items-center justify-between" role="switch" aria-checked={value}>
+    <button onClick={() => onChange(!value)} className="layout-target mt-3 flex w-full items-center justify-between gap-3 text-left" role="switch" aria-checked={value}>
       <span className="font-semibold">{label}</span>
       <span className={clsx('relative h-7 w-12 rounded-full transition-colors', value ? 'bg-jade' : 'bg-paper-3')}>
         <motion.span layout className="absolute top-1 size-5 rounded-full bg-card shadow" style={{ left: value ? 24 : 4 }} />

@@ -1,4 +1,5 @@
-import { hskLevels, units, wordByHanzi, wordsByLevel } from '../data/curriculum'
+import { getCourse, getCourseToken, isAdvanced } from '../data/course'
+import { hskLevels, wordsByLevel } from '../data/curriculum'
 import type { HskLevel } from '../data/types'
 
 type ChoiceQuestion = { section: 'listen' | 'read'; prompt: string; audio?: string; hanzi?: string; options: string[]; answer: string }
@@ -9,6 +10,9 @@ export const examScale = {
   1: { max: 200, pass: 120 },
   2: { max: 200, pass: 120 },
   3: { max: 300, pass: 180 },
+  4: { max: 300, pass: 180 },
+  5: { max: 300, pass: 180 },
+  6: { max: 300, pass: 180 },
 }
 
 function shuffle<T>(items: readonly T[]): T[] {
@@ -23,13 +27,16 @@ function shuffle<T>(items: readonly T[]): T[] {
 const pick = <T,>(items: readonly T[], count: number) => shuffle(items).slice(0, count)
 
 export function examVocabulary(level: HskLevel) {
+  if (isAdvanced(level)) return getCourse(level)?.words ?? []
   return hskLevels.filter((l) => l <= level).flatMap((l) => wordsByLevel[l])
 }
 
 export function buildExam(level: HskLevel, voice: boolean): ExamQuestion[] {
-  const levelWords = wordsByLevel[level]
+  const course = getCourse(level)
+  if (!course) return []
+  const levelWords = course.words
   const words = examVocabulary(level)
-  const sentences = units.filter((u) => u.level === level).flatMap((u) => u.sentences)
+  const sentences = course.units.flatMap((u) => u.sentences)
   const questions: ExamQuestion[] = []
   const options = (answer: string, pool: string[]) => shuffle([answer, ...pick([...new Set(pool)].filter((x) => x !== answer), 3)])
   const spokenWords = levelWords.filter((w) => (!w.sense || w.audio) && !w.hanzi.includes('…'))
@@ -60,13 +67,14 @@ export function buildExam(level: HskLevel, voice: boolean): ExamQuestion[] {
       options: options(sentence.ru, sentences.map((s) => s.ru)), answer: sentence.ru,
     })
   }
-  if (level === 3) {
-    for (const sentence of pick(sentences.filter((s) => s.tokens.some((token) => (wordByHanzi.get(token)?.hanzi.length ?? 0) > 1)), 6)) {
-      const eligible = sentence.tokens.flatMap((token, index) => {
-        const word = wordByHanzi.get(token)
-        return word && word.hanzi.length > 1 ? [{ word, index }] : []
-      })
-      const entry = pick(eligible, 1)[0]
+  if (level >= 3) {
+    const eligible = (tokens: string[]) => tokens.flatMap((token, index) => {
+      const word = getCourseToken(token, level)
+      if (!word || word.hanzi.length < 2 || (isAdvanced(level) && !course.byHanzi.has(token))) return []
+      return [{ word, index }]
+    })
+    for (const sentence of pick(sentences.filter((s) => eligible(s.tokens).length), 6)) {
+      const entry = pick(eligible(sentence.tokens), 1)[0]
       if (entry) questions.push({
         section: 'write', prompt: 'Впиши пропущенное слово иероглифами',
         hanzi: sentence.tokens.map((token, index) => index === entry.index ? '＿＿' : token).join(''),

@@ -1,65 +1,95 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { CompanionCard } from '../components/Companion'
+import { CourseLevelPicker, useLevelParam } from '../components/CourseLevelPicker'
+import { DailyQuests } from '../components/DailyQuests'
 import { BookIcon, CheckIcon, StarIcon, TrophyIcon } from '../components/icons'
 import { RightRail } from '../components/RightRail'
-import { hskLevels, lessons, lessonsOfUnit, units, wordById } from '../data/curriculum'
+import { getWord, isAdvanced } from '../data/course'
+import { lessons, units } from '../data/curriculum'
 import type { HskLevel, Lesson, Unit } from '../data/types'
 import { currentLessonIndex, lessonStatus, unitProgress, type LessonStatus } from '../lib/progress'
 import { useApp } from '../lib/store'
 import { themedMotion } from '../lib/theme'
+import { useCourseLevel } from '../lib/useCourse'
+
+const UNITS_PER_PAGE = 3
 
 export default function Learn() {
   const s = useApp()
-  const [tipUnit, setTipUnit] = useState<Unit | null>(null)
-  const [openLesson, setOpenLesson] = useState<string | null>(null)
-  const [selectedLevel, setSelectedLevel] = useState<HskLevel | null>(null)
   const next = lessons[currentLessonIndex(s)]
-  const level = selectedLevel ?? units.find((unit) => unit.id === next?.unitId)?.level ?? 3
-  const levelUnits = units.filter((unit) => unit.level === level)
-  const levelLessons = levelUnits.flatMap((unit) => lessonsOfUnit(unit.id))
-  const completed = levelLessons.filter((lesson) => s.lessons[lesson.id]).length
+  const [level, select] = useLevelParam(units.find((unit) => unit.id === next?.unitId)?.level ?? 4)
   if (!s.onboarded) return <Navigate to="/welcome" replace />
-
   return (
     <div className="learn-layout">
-      <div className="learn-intro">
-        <h1>你好, {s.name}<span>.</span></h1>
+      <div className="learn-intro"><h1>你好, {s.name}<span>.</span></h1></div>
+      <div className="learn-pet"><CompanionCard /></div>
+      <div className="min-w-0 [grid-area:levels]">
+        <CourseLevelPicker level={level} select={select} />
       </div>
+      <Suspense fallback={<p className="learn-hero p-6" role="status">Загружаем HSK {level}…</p>}>
+        <CourseTrack key={level} level={level} />
+      </Suspense>
+      <RightRail />
+    </div>
+  )
+}
 
+function CourseTrack({ level }: { level: HskLevel }) {
+  const s = useApp()
+  const [tipUnit, setTipUnit] = useState<Unit | null>(null)
+  const [openLesson, setOpenLesson] = useState<string | null>(null)
+  const { units: levelUnits, lessons: levelLessons } = useCourseLevel(level)
+  const track = isAdvanced(level) ? levelLessons : lessons
+  const next = track[currentLessonIndex(s, track)]
+  const nextUnit = levelUnits.findIndex((unit) => unit.id === next?.unitId)
+  const [page, setPage] = useState<number | null>(null)
+  const start = isAdvanced(level) ? (page ?? Math.floor(Math.max(0, nextUnit) / UNITS_PER_PAGE)) * UNITS_PER_PAGE : 0
+  const visible = isAdvanced(level) ? levelUnits.slice(start, start + UNITS_PER_PAGE) : levelUnits
+  const completed = levelLessons.filter((lesson) => s.lessons[lesson.id]).length
+
+  return (
+    <>
       <section className="learn-hero" aria-label="Следующий шаг">
         <div className="learn-hero-grid" aria-hidden="true" />
         <span className="learn-hero-hanzi" aria-hidden="true">学</span>
         <div className="learn-hero-copy">
-          <h2>{next ? next.title : 'Курс HSK 1–3 пройден!'}</h2>
-          <Link className="editorial-cta" to={next ? `/lesson/${next.id}` : '/practice'}>
-            {next ? 'К уроку' : 'Практика'}
+          <h2>{next ? next.title : isAdvanced(level) ? `Курс HSK ${level} пройден!` : 'Курс HSK 1–3 пройден!'}</h2>
+          <Link className="editorial-cta" to={next ? `/lesson/${next.id}` : `/exam?hsk=${level}`}>
+            {next ? 'К уроку' : 'Пробный экзамен'}
           </Link>
         </div>
         <span className="learn-hero-index" aria-hidden="true">学 / STUDY</span>
       </section>
 
-      <div className="learn-pet"><CompanionCard /></div>
       <div className="learn-track">
-        <div className="layout-tabs mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
-          {hskLevels.map((value) => (
-            <button key={value} type="button" aria-pressed={value === level}
-              onClick={() => setSelectedLevel(value)}
-              className={`rounded-full border border-paper-3 px-4 py-2 text-sm font-bold ${value === level ? 'bg-ink text-paper' : 'bg-card text-ink-soft'}`}>
-              HSK {value}
-            </button>
-          ))}
-        </div>
+        <DailyQuests />
         <div className="track-heading">
           <h2>HSK {level}</h2>
           <span>{completed} / {levelLessons.length} уроков</span>
         </div>
-        {levelUnits.map((unit) => (
+        <Link className="layout-back mb-3 font-bold text-red" to={`/practice/reader?hsk=${level}`}>Чтение со спутниками →</Link>
+        {isAdvanced(level) && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <label className="text-sm font-semibold">
+              Юниты{' '}
+              <select value={start / UNITS_PER_PAGE} onChange={(e) => setPage(Number(e.target.value))}
+                className="min-h-11 rounded-xl border border-paper-3 bg-card px-3" aria-label="Группа юнитов">
+                {Array.from({ length: Math.ceil(levelUnits.length / UNITS_PER_PAGE) }, (_, index) => (
+                  <option key={index} value={index}>{index * UNITS_PER_PAGE + 1}–{Math.min(levelUnits.length, (index + 1) * UNITS_PER_PAGE)}</option>
+                ))}
+              </select>
+            </label>
+            <Link className="layout-back font-bold text-red" to={`/exam?hsk=${level}`}>Пробный экзамен →</Link>
+          </div>
+        )}
+        {visible.map((unit) => (
           <UnitSection
             key={unit.id}
             unit={unit}
+            list={levelLessons.filter((lesson) => lesson.unitId === unit.id)}
             onTip={() => setTipUnit(unit)}
             openLesson={openLesson}
             onToggle={(id) => setOpenLesson((open) => (open === id ? null : id))}
@@ -69,25 +99,25 @@ export default function Learn() {
           <p className="font-brush text-7xl text-red">加油</p>
         </div>
       </div>
-      <RightRail />
       <AnimatePresence>{tipUnit && <TipModal unit={tipUnit} onClose={() => setTipUnit(null)} />}</AnimatePresence>
-    </div>
+    </>
   )
 }
 
 function UnitSection({
   unit,
+  list,
   onTip,
   openLesson,
   onToggle,
 }: {
   unit: Unit
+  list: Lesson[]
   onTip: () => void
   openLesson: string | null
   onToggle: (id: string) => void
 }) {
   const s = useApp()
-  const list = lessonsOfUnit(unit.id)
   const progress = unitProgress(s, unit.id)
 
   return (
@@ -118,7 +148,7 @@ function LessonRow({ lesson, index, status, open, onToggle }: { lesson: Lesson; 
   const transition = themedMotion(theme, useReducedMotion())?.transition
   const Icon = status === 'done' ? CheckIcon : lesson.kind === 'test' ? TrophyIcon : lesson.kind === 'review' ? BookIcon : StarIcon
   const description = status === 'locked' ? 'Пройди предыдущие уроки, чтобы открыть этот.'
-    : lesson.kind === 'learn' ? `Новые слова: ${lesson.newWordIds.map((id) => wordById.get(id)!.hanzi).join(' · ')}`
+    : lesson.kind === 'learn' ? `Новые слова: ${lesson.newWordIds.map((id) => getWord(id)!.hanzi).join(' · ')}`
     : lesson.kind === 'review' ? 'Закрепи все слова и фразы юнита.' : 'Финальная проверка юнита. Без подсказок!'
 
   return (

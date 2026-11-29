@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ComponentPropsWithRef } from 'react'
 
 type Variant = 'primary' | 'ink' | 'jade' | 'wrong' | 'ghost' | 'gold' | 'sky' | 'paper'
 
@@ -19,7 +19,7 @@ export function Button({
   className,
   disabledLook,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; disabledLook?: boolean }) {
+}: ComponentPropsWithRef<'button'> & { variant?: Variant; disabledLook?: boolean }) {
   const s = styles[variant]
   const off = props.disabled || disabledLook
   return (

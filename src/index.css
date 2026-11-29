@@ -273,6 +273,8 @@ html.lenis body {
 .app-search button:focus-visible { outline-color: var(--color-ink); }
 .lesson-header { padding-block: .5rem; padding-inline-end: calc(var(--layout-gutter) + var(--target-size) + .5rem); }
 .lesson-content { padding-bottom: calc(12rem + env(safe-area-inset-bottom)); }
+.lesson-session :where(button, a):focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; }
+html:has(.lesson-session) { scroll-padding-block-end: calc(12rem + env(safe-area-inset-bottom)); }
 .lesson-actions { padding-block: 1rem calc(1rem + env(safe-area-inset-bottom)); }
 .welcome-main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
 @media (max-width: 480px) {
@@ -329,7 +331,7 @@ html.lenis body {
 .learn-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "intro" "hero" "pet" "track";
+  grid-template-areas: "intro" "levels" "hero" "pet" "track";
   gap: var(--layout-gap);
   width: min(100%, var(--layout-width));
   margin: 0 auto;
@@ -396,7 +398,7 @@ html.lenis body {
 .lesson-row[data-status="done"] .lesson-status { background: var(--color-jade-soft); color: var(--color-jade-dark); }
 .lesson-details { display: grid; gap: .65rem; padding: .6rem .55rem .9rem 1.9rem; color: var(--color-ink-soft); font-size: .86rem; }
 @media (min-width: 1024px) {
-  .learn-layout { grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 31%); grid-template-areas: "intro intro" "hero pet" "track rail"; align-items: stretch; }
+  .learn-layout { grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 31%); grid-template-areas: "intro intro" "levels levels" "hero pet" "track rail"; align-items: stretch; }
   .learn-layout > .right-rail { display: flex; width: auto; }
 }
 
