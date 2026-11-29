@@ -373,13 +373,14 @@ export function resetLocalProgress(): Promise<void> {
   return endSession(false, true)
 }
 
-async function endSession(allDevices: boolean, discardBackups: boolean): Promise<void> {
+async function endSession(allDevices: boolean, resetProgress: boolean): Promise<void> {
   clearTimeout(timer)
-  const token = session()?.token
+  const currentSession = session()
+  const token = currentSession?.token
   // save what has not been uploaded yet, because the local copy is cleared below
   if (token) await push().catch(() => {
     const { localAccountId } = useApp.getState()
-    if (!discardBackups && localAccountId && (!session() || session()?.token === token)) stashLocalProgress(localAccountId)
+    if (!resetProgress && localAccountId && (!session() || session()?.token === token)) stashLocalProgress(localAccountId)
   })
   if (allDevices && (!token || token !== session()?.token)) throw new Error('session expired')
   if (session()?.token && session()?.token !== token) return
@@ -396,19 +397,15 @@ async function endSession(allDevices: boolean, discardBackups: boolean): Promise
   accountPreferencesPending = false
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()
-  const guestBackup = discardBackups ? null : localStorage.getItem(GUEST_STASH)
-  if (discardBackups) {
-    const backups = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-    localStorage.removeItem(GUEST_STASH)
-    for (const key of backups) {
-      if (key?.startsWith(STASH)) localStorage.removeItem(key)
-    }
+  const guestBackup = resetProgress ? null : localStorage.getItem(GUEST_STASH)
+  if (resetProgress) {
+    localStorage.removeItem(currentSession ? STASH + sessionOwner(currentSession) : GUEST_STASH)
   }
   reset()
   if (guestBackup) {
     restoreLocalProgress(guestBackup, null)
     localStorage.removeItem(GUEST_STASH)
-  } else if (!discardBackups || token) {
+  } else if (!resetProgress || token) {
     useApp.setState({ theme })
   }
   window.dispatchEvent(new Event(SESSION_EVENT))

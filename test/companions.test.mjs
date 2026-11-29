@@ -9,8 +9,6 @@ Object.defineProperty(globalThis, 'window', {
   value: {
     dispatchEvent: () => {},
     localStorage: {
-      get length() { return storage.size },
-      key: (index) => [...storage.keys()][index] ?? null,
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
       removeItem: (key) => storage.delete(key),
@@ -683,9 +681,12 @@ test('guest progress stays separate from an account backup and comes back on sig
   assert.equal(localStorage.getItem('moli-guest-progress'), null)
 })
 
-test('reset clears guest and all account backups both signed in and signed out', async (t) => {
+test('reset clears only the current learner’s backup', async (t) => {
   const accountId = 'reset-account'
-  const keys = ['moli-guest-progress', 'moli-account-progress:other-reset-account', `moli-account-progress:${accountId}`]
+  const guestKey = 'moli-guest-progress'
+  const otherKey = 'moli-account-progress:other-reset-account'
+  const accountKey = `moli-account-progress:${accountId}`
+  const keys = [guestKey, otherKey, accountKey]
   const unrelated = 'unrelated-reset-test'
   t.after(() => {
     for (const key of [...keys, unrelated, 'moli-session']) localStorage.removeItem(key)
@@ -703,14 +704,17 @@ test('reset clears guest and all account backups both signed in and signed out',
     assert.equal(Boolean(session()), signedIn)
     const progress = { xp: 30, lessons: { 'u1-l1': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { first: 1 } }
     useApp.setState(progress)
-    for (const key of keys) localStorage.setItem(key, JSON.stringify(progress))
+    const backup = JSON.stringify(progress)
+    for (const key of keys) localStorage.setItem(key, backup)
     await resetLocalProgress()
     assert.equal(session(), null)
     assert.equal(get().localAccountId, null)
     assert.equal(get().xp, 0)
     assert.deepEqual(get().lessons, {})
     assert.deepEqual(get().achievements, {})
-    assert.deepEqual(keys.map((key) => localStorage.getItem(key)), [null, null, null])
+    assert.equal(localStorage.getItem(guestKey), signedIn ? backup : null)
+    assert.equal(localStorage.getItem(accountKey), signedIn ? null : backup)
+    assert.equal(localStorage.getItem(otherKey), backup)
     assert.equal(localStorage.getItem(unrelated), 'keep')
   }
 })
