@@ -171,8 +171,14 @@ export function exerciseWordIds(ex: Exercise): string[] {
 
 export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
   const unit = getUnit(lesson.unitId)!
-  const prev = wordsBeforeLesson(lesson)
-  const sentences = lesson.sentenceIds.map((id) => getSentence(id)!)
+  const prev = wordsBeforeLesson(lesson, opts.progress)
+  const availableWords = new Set([...prev.map(({ id }) => id), ...lesson.newWordIds])
+  const sentences = lesson.sentenceIds.map((id) => getSentence(id)!).filter((sentence) =>
+    (unit.level !== 2 && unit.level !== 3) || sentence.tokens.every((token) => {
+      const word = getSentenceToken(sentence.id, token)
+      return !word || availableWords.has(word.id)
+    }),
+  )
   const out: Exercise[] = []
   const reviewCount = 2 + priorityChange(opts.progress?.reviewDrift)
   const reviewExercises = (words: Word[], pool: Word[]) =>

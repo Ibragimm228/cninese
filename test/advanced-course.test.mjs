@@ -16,9 +16,9 @@ const {
   getSentence, getSentenceToken, getUnit, getWord, loadCourse,
 } = await vite.ssrLoadModule('/src/data/course.ts')
 const { allWords } = await vite.ssrLoadModule('/src/data/curriculum.ts')
-const { generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { exerciseWordIds, generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { buildExam, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
-const { dueWords, isUnlocked, learnedWords, lessonStatus } = await vite.ssrLoadModule('/src/lib/progress.ts')
+const { dueWords, isUnlocked, learnedWords, lessonStatus, wordsBeforeLesson } = await vite.ssrLoadModule('/src/lib/progress.ts')
 
 test('advanced vocabulary is loaded per level; each published HSK list covers exactly its course track', async () => {
   const sources = [
@@ -111,5 +111,24 @@ test('choosing HSK 2 or 3 does not require completing earlier levels', async () 
     assert.equal(isUnlocked(fresh, first.id), true)
     assert.equal(isUnlocked(fresh, second.id), false)
     assert.equal(isUnlocked({ lessons: { [first.id]: {} } }, second.id), true)
+  }
+})
+
+test('a lesson only revisits earlier words in its level and vocabulary the learner has seen', async () => {
+  const [seen] = getCourse(1).lessons[0].newWordIds
+  for (const level of [2, 3]) {
+    const { lessons: [first, second] } = await loadCourse(level)
+    const fresh = { words: {} }
+    assert.deepEqual(wordsBeforeLesson(first, fresh), [])
+    for (const voice of [false, true]) {
+      const exercises = generateLesson(first, { voice, progress: fresh })
+      assert.deepEqual(exercises.filter((e) => e.type === 'intro').map((e) => e.word.id), first.newWordIds)
+      const graded = exercises.filter((e) => e.type !== 'intro')
+      assert.ok(graded.length > 0)
+      assert.ok(graded.flatMap(exerciseWordIds).every((id) => first.newWordIds.includes(id)))
+    }
+
+    const progress = { words: { [seen]: {} } }
+    assert.deepEqual(wordsBeforeLesson(second, progress).map((word) => word.id), [seen, ...first.newWordIds])
   }
 })

@@ -7,10 +7,9 @@ import { recallTarget, strength } from './srs'
 
 export type LessonStatus = 'done' | 'current' | 'locked'
 
-function lessonTrack(id: string, cumulative = false) {
+function lessonTrack(id: string) {
   const level = advancedLevelFromId(id)
   if (level) return getCourse(level)?.lessons ?? []
-  if (cumulative) return lessons
   const unit = getUnit(getLesson(id)?.unitId ?? id)
   return unit ? getCourse(unit.level)?.lessons ?? [] : []
 }
@@ -92,12 +91,13 @@ export function weakWords(s: ReviewProgress, now = Date.now()): Word[] {
   return rankedWords(s, learnedWords(s), now).filter((row) => row.weak).map(({ word }) => word)
 }
 
-export function wordsBeforeLesson(lesson: Lesson): Word[] {
-  const track = lessonTrack(lesson.id, true)
+export function wordsBeforeLesson(lesson: Lesson, progress?: Pick<AppState, 'words'>): Word[] {
+  const track = lessonTrack(lesson.id)
   const idx = track.indexOf(lesson)
-  const ids = new Set<string>()
-  for (const l of track.slice(0, idx)) l.newWordIds.forEach((id) => ids.add(id))
-  return [...ids].map((id) => getWord(id)!).filter(Boolean)
+  const earlier = idx > 0 ? track.slice(0, idx).flatMap((l) => l.newWordIds) : []
+  const ids = new Set([...Object.keys(progress?.words ?? {}), ...earlier])
+  for (const id of lesson.newWordIds) ids.delete(id)
+  return [...ids].map(getWord).filter((word): word is Word => !!word)
 }
 
 export function currentUnit(s: Pick<AppState, 'lessons'>) {
