@@ -334,9 +334,9 @@ test('a stale lesson upload preserves the whole newer preference bundle on retry
   }
   const keys = ['name', 'dailyGoal', 'hskLevel', 'theme', 'companionId', 'prefsRev', 'prefsAt', 'prefsDeviceId']
   const prefs = Object.fromEntries(keys.map((key) => [key, get()[key]]))
-  await push()
+  remote = { state: { ...remote.state, ...prefs }, updatedAt: 2 }
   useApp.setState(baseline)
-  localStorage.setItem('moli-sync-base', '1')
+  localStorage.setItem('moli-sync-base', '2')
   get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
   assert.equal(get().prefsRev, baseline.prefsRev)
   await push()
@@ -345,6 +345,40 @@ test('a stale lesson upload preserves the whole newer preference bundle on retry
     assert.equal(remote.state[key], prefs[key], key)
   }
   assert.equal(remote.state.lessons['u1-l1'].times, 1)
+})
+
+test('a stale tab cannot upload a theme change with the other tab’s newer sync base', async (t) => {
+  get().reset()
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-sync-base')
+  })
+  let remote = { state: null, updatedAt: 0 }
+  const bases = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-stale-tab', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json(remote)
+    const { base, state } = JSON.parse(body)
+    bases.push(base)
+    if (base !== remote.updatedAt) return Response.json({ error: 'progress changed on another device' }, { status: 409 })
+    remote = { state, updatedAt: base + 1 }
+    return Response.json({ updatedAt: remote.updatedAt })
+  })
+  await signIn('login', 'Test', 'example')
+  const today = dayKey()
+  const card = review(undefined, true, Date.now())
+  remote = { state: { ...remote.state, xp: 15, xpByDay: { [today]: 15 },
+    lessons: { 'u1-l1': { times: 1, bestAccuracy: 1, lastAt: card.lastSeen } },
+    words: { 'w-g0w': card } }, updatedAt: 2 }
+  localStorage.setItem('moli-sync-base', '2')
+  get().setTheme('void')
+  await push()
+  assert.deepEqual(bases, [0, 1, 2])
+  assert.equal(remote.state.theme, 'void')
+  assert.equal(remote.state.xp, 15)
+  assert.equal(remote.state.lessons['u1-l1'].times, 1)
+  assert.deepEqual(remote.state.words['w-g0w'], card)
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {

@@ -7,7 +7,6 @@ import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVer
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 const KEY = 'moli-session'
-const BASE = 'moli-sync-base'
 const STALE = 'progress changed on another device'
 /** Fired on `window` when someone signs in or out. */
 export const SESSION_EVENT = 'moli-session'
@@ -101,6 +100,7 @@ function reconcileChest(current: AppState, sent: WalletVersion, update: ChestUpd
 let timer: ReturnType<typeof setTimeout> | undefined
 /** Whose progress this tab holds; another tab may have signed in as someone else since. */
 let owner = session()?.token
+let syncBase = 0
 
 let writes = Promise.resolve()
 let uploadFailed = false
@@ -151,14 +151,14 @@ export function push(): Promise<void> {
 async function upload(): Promise<void> {
   const token = owner
   if (!API || !token || session()?.token !== token) return
-  let base = Number(localStorage.getItem(BASE) ?? 0)
+  let base = syncBase
   for (let attempt = 0; attempt < 3; attempt++) {
     const sent = walletVersion(useApp.getState())
     const body = { state: snapshot(), offset: timezoneOffset(), base }
     try {
       const result = await call<{ updatedAt: number } & ChestUpdate>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
       if (session()?.token !== token) return
-      localStorage.setItem(BASE, String(result.updatedAt))
+      syncBase = result.updatedAt
       const chest = reconcileChest(useApp.getState(), sent, result)
       if (chest) applyUploadState(chest)
       setUploadFailed(false)
@@ -181,7 +181,7 @@ export async function pull(): Promise<void> {
   const { state, updatedAt } = await call<SavedProgress>('/api/progress')
   if (session()?.token !== token) return
   const current = useApp.getState()
-  localStorage.setItem(BASE, String(updatedAt))
+  syncBase = updatedAt
   const remotePrefs = state && readPreferences(state)
   const prefsOrder = remotePrefs ? comparePreferences(remotePrefs, current) : 0
   if (state && (state.xp ?? 0) >= current.xp) {
@@ -198,7 +198,7 @@ export async function pull(): Promise<void> {
     })
     if (prefsOrder < 0) await push()
   } else {
-    if (remotePrefs && prefsOrder > 0) applyUploadState(remotePrefs)
+    if (state) applyUploadState(mergeProgress(current, state))
     await push()
   }
 }
@@ -207,6 +207,7 @@ export async function signIn(mode: 'login' | 'register', name: string, password:
   const s = await call<Session>(`/api/${mode}`, { method: 'POST', body: JSON.stringify({ name, password }) })
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
+  syncBase = 0
   await pull()
   window.dispatchEvent(new Event(SESSION_EVENT))
   return s
@@ -222,7 +223,7 @@ export async function signOut(): Promise<void> {
   }
   owner = undefined
   setUploadFailed(false)
-  localStorage.removeItem(BASE)
+  syncBase = 0
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()
   reset()
@@ -253,10 +254,10 @@ export function claimChest(): Promise<void> {
       day: string; gems: number; reward: number; updatedAt: number
     } & Partial<WalletVersion>>('/api/chest/claim', {
       method: 'POST',
-      body: JSON.stringify({ day: dayKey(), offset: timezoneOffset(), base: Number(localStorage.getItem(BASE) ?? 0) }),
+      body: JSON.stringify({ day: dayKey(), offset: timezoneOffset(), base: syncBase }),
     })
     if (session()?.token !== token) throw new Error('session changed')
-    localStorage.setItem(BASE, String(updatedAt))
+    syncBase = updatedAt
     const current = useApp.getState()
     const chestBonus = compareWallet(current, sent) === 0 ? gems - current.gems : reward
     const chest = reconcileChest(current, sent, { ...version, chestDay: day, chestReceipt: updatedAt, chestBonus })
