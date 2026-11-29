@@ -34,9 +34,9 @@ function CourseLesson({ id }: { id: string }) {
   const lessons = useApp((s) => s.lessons)
   const exercises = useMemo(() => (lesson ? generateLesson(lesson, { voice: hasChineseVoice(), progress: useApp.getState() }) : []), [lesson])
   const [repeat] = useState(() => !!lesson && !!useApp.getState().lessons[lesson.id])
-  const exitTo = level ? `/learn?hsk=${level}` : '/learn'
-  if (!lesson || !isUnlocked({ lessons }, lesson.id)) return <Navigate to={exitTo} replace />
-  const unit = getUnit(lesson.unitId)!
+  const unit = lesson ? getUnit(lesson.unitId) : undefined
+  const exitTo = unit ? `/learn?hsk=${unit.level}` : '/learn'
+  if (!lesson || !unit || !isUnlocked({ lessons }, lesson.id)) return <Navigate to={exitTo} replace />
   return (
     <LessonPlayer
       key={lesson.id}

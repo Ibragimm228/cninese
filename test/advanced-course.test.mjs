@@ -102,3 +102,14 @@ test('advanced placement, SRS and all three mock exam sections use the chosen le
     }
   }
 })
+
+test('choosing HSK 2 or 3 does not require completing earlier levels', async () => {
+  for (const level of [2, 3]) {
+    const { lessons: [first, second] } = await loadCourse(level)
+    const fresh = { lessons: {} }
+    assert.equal(lessonStatus(fresh, first), 'current')
+    assert.equal(isUnlocked(fresh, first.id), true)
+    assert.equal(isUnlocked(fresh, second.id), false)
+    assert.equal(isUnlocked({ lessons: { [first.id]: {} } }, second.id), true)
+  }
+})

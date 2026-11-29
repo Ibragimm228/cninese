@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
 import { companionFor, type CompanionId } from '../data/companions'
+import type { HskLevel } from '../data/types'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
 import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
@@ -37,6 +38,7 @@ export type AppState = typeof initialWallet & {
   name: string
   onboarded: boolean
   dailyGoal: number
+  hskLevel: HskLevel | null
   companionId: CompanionId
   theme: ThemeId
   xp: number
@@ -75,7 +77,8 @@ export type CompletionOutcome = {
 
 type Actions = {
   setName: (name: string) => void
-  finishOnboarding: (goal: number) => void
+  finishOnboarding: (name: string, goal: number, level: HskLevel) => void
+  setHskLevel: (level: HskLevel) => void
   setDailyGoal: (goal: number) => void
   setCompanion: (id: CompanionId) => void
   setTheme: (theme: ThemeId) => void
@@ -101,6 +104,7 @@ const initial: AppState = {
   name: 'Ученик',
   onboarded: false,
   dailyGoal: 30,
+  hskLevel: null,
   companionId: 'chrollo',
   theme: 'moli',
   xp: 0,
@@ -134,12 +138,17 @@ function unlockAchievements(s: AppState): string[] {
   return achievements.filter((a) => !s.achievements[a.id] && a.check(s)).map((a) => a.id)
 }
 
+export function hasCompletedOnboarding(s: Partial<AppState>) {
+  return s.onboarded === true || (s.xp ?? 0) > 0 || Object.keys(s.lessons ?? {}).length > 0 || Object.keys(s.words ?? {}).length > 0
+}
+
 export const useApp = create<AppState & Actions>()(
   persist(
     (set, get) => ({
       ...initial,
       setName: (name) => set({ name: name.trim() || 'Ученик' }),
-      finishOnboarding: (goal) => set({ onboarded: true, dailyGoal: goal }),
+      finishOnboarding: (name, goal, level) => set({ name: name.trim() || initial.name, onboarded: true, dailyGoal: goal, hskLevel: level }),
+      setHskLevel: (hskLevel) => set({ hskLevel }),
       setDailyGoal: (dailyGoal) => set({ dailyGoal }),
       setCompanion: (companionId) => set({ companionId }),
       setTheme: (theme) => set({ theme }),
@@ -279,6 +288,7 @@ export const useApp = create<AppState & Actions>()(
       merge: (persisted, current) => {
         const { economyUpdatedAt, ...saved } = (persisted ?? {}) as Partial<AppState> & { economyUpdatedAt?: number }
         return { ...current, ...saved, ...readWallet({ ...current, ...saved, walletAt: saved.walletAt, economyUpdatedAt }),
+          onboarded: hasCompletedOnboarding(saved),
           companionId: companionFor(saved.companionId ?? current.companionId).id }
       },
     },

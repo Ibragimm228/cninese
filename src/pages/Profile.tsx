@@ -6,13 +6,16 @@ import { PageHeader } from '../components/AppShell'
 import { Button } from '../components/Button'
 import { AccountCard } from '../components/Account'
 import { CompanionPicker } from '../components/Companion'
+import { CourseLevelPicker } from '../components/CourseLevelPicker'
 import { PwaSettings } from '../components/PwaSettings'
+import { ThemeOptions } from '../components/ThemeOptions'
 import { AchievementIcon, BoltIcon, FlameIcon, GemIcon, HeartIcon, SnowIcon, TrophyIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
 import { advancedLessonCount } from '../data/course'
 import { lessons } from '../data/curriculum'
 import { lastNDays, weekdayShort } from '../lib/date'
 import { FREEZE_COST, MAX_FREEZES } from '../lib/motivation'
+import { preferredHskLevel } from '../lib/progress'
 import { hasChineseVoice } from '../lib/speech'
 import { useApp } from '../lib/store'
 import { session, signOut } from '../lib/sync'
@@ -87,6 +90,12 @@ export default function Profile() {
       <section className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="rounded-3xl border-2 border-paper-3 bg-card p-6">
           <h2 className="font-display text-lg font-bold">Настройки</h2>
+          <details className="mt-4">
+            <summary className="cursor-pointer py-2 text-sm font-semibold text-ink-soft">Тема оформления</summary>
+            <ThemeOptions />
+          </details>
+          <p className="mt-5 mb-2 text-sm font-semibold text-ink-soft">Уровень курса</p>
+          <CourseLevelPicker level={preferredHskLevel(s)} select={s.setHskLevel} />
           <label className="mt-5 block text-sm font-semibold text-ink-soft">Имя</label>
           <div className="mt-1 flex gap-2">
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} className="min-w-0 flex-1 rounded-xl border-2 border-paper-3 px-4 py-2.5 outline-none focus:border-sky" />

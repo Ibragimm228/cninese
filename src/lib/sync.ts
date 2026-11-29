@@ -2,7 +2,7 @@ import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
 import { dayKey } from './date'
 import { migrateWords } from './srs'
-import { useApp, type AppState } from './store'
+import { hasCompletedOnboarding, useApp, type AppState } from './store'
 import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVersion } from './wallet'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
@@ -60,6 +60,8 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
   const localWallet = readWallet(local)
   const remoteWallet = readWallet(remote)
   return {
+    onboarded: local.onboarded || hasCompletedOnboarding(remote),
+    hskLevel: local.hskLevel ?? remote.hskLevel ?? null,
     words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
       ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
       correct: Math.max(a.correct, b.correct), wrong: Math.max(a.wrong, b.wrong), lapses: Math.max(a.lapses, b.lapses),
@@ -183,6 +185,8 @@ export async function pull(): Promise<void> {
     const { economyUpdatedAt, ...progress } = state
     useApp.setState({
       ...progress,
+      onboarded: current.onboarded || hasCompletedOnboarding(state),
+      hskLevel: state.hskLevel ?? current.hskLevel,
       words: state.words ? migrateWords(state.words) : current.words,
       reviewDrift: state.reviewDrift ?? null,
       ...readWallet({ ...state, economyUpdatedAt }),

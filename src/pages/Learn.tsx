@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Suspense, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { CompanionCard } from '../components/Companion'
 import { CourseLevelPicker, useLevelParam } from '../components/CourseLevelPicker'
@@ -8,9 +8,8 @@ import { DailyQuests } from '../components/DailyQuests'
 import { BookIcon, CheckIcon, StarIcon, TrophyIcon } from '../components/icons'
 import { RightRail } from '../components/RightRail'
 import { getWord, isAdvanced } from '../data/course'
-import { lessons, units } from '../data/curriculum'
 import type { HskLevel, Lesson, Unit } from '../data/types'
-import { currentLessonIndex, lessonStatus, unitProgress, type LessonStatus } from '../lib/progress'
+import { currentLessonIndex, lessonStatus, preferredHskLevel, unitProgress, type LessonStatus } from '../lib/progress'
 import { useApp } from '../lib/store'
 import { themedMotion } from '../lib/theme'
 import { useCourseLevel } from '../lib/useCourse'
@@ -19,9 +18,7 @@ const UNITS_PER_PAGE = 3
 
 export default function Learn() {
   const s = useApp()
-  const next = lessons[currentLessonIndex(s)]
-  const [level, select] = useLevelParam(units.find((unit) => unit.id === next?.unitId)?.level ?? 4)
-  if (!s.onboarded) return <Navigate to="/welcome" replace />
+  const [level, select] = useLevelParam(preferredHskLevel(s))
   return (
     <div className="learn-layout">
       <div className="learn-intro"><h1>你好, {s.name}<span>.</span></h1></div>
@@ -42,8 +39,7 @@ function CourseTrack({ level }: { level: HskLevel }) {
   const [tipUnit, setTipUnit] = useState<Unit | null>(null)
   const [openLesson, setOpenLesson] = useState<string | null>(null)
   const { units: levelUnits, lessons: levelLessons } = useCourseLevel(level)
-  const track = isAdvanced(level) ? levelLessons : lessons
-  const next = track[currentLessonIndex(s, track)]
+  const next = levelLessons[currentLessonIndex(s, levelLessons)]
   const nextUnit = levelUnits.findIndex((unit) => unit.id === next?.unitId)
   const [page, setPage] = useState<number | null>(null)
   const start = isAdvanced(level) ? (page ?? Math.floor(Math.max(0, nextUnit) / UNITS_PER_PAGE)) * UNITS_PER_PAGE : 0
@@ -56,7 +52,7 @@ function CourseTrack({ level }: { level: HskLevel }) {
         <div className="learn-hero-grid" aria-hidden="true" />
         <span className="learn-hero-hanzi" aria-hidden="true">学</span>
         <div className="learn-hero-copy">
-          <h2>{next ? next.title : isAdvanced(level) ? `Курс HSK ${level} пройден!` : 'Курс HSK 1–3 пройден!'}</h2>
+          <h2>{next ? next.title : `Курс HSK ${level} пройден!`}</h2>
           <Link className="editorial-cta" to={next ? `/lesson/${next.id}` : `/exam?hsk=${level}`}>
             {next ? 'К уроку' : 'Пробный экзамен'}
           </Link>

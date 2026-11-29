@@ -1,5 +1,5 @@
 import { State } from 'ts-fsrs'
-import { advancedLevelFromId, getCourse, getWord } from '../data/course'
+import { advancedLevelFromId, getCourse, getLesson, getUnit, getWord } from '../data/course'
 import { lessons, units } from '../data/curriculum'
 import type { Lesson, Word } from '../data/types'
 import type { AppState } from './store'
@@ -7,14 +7,22 @@ import { recallTarget, strength } from './srs'
 
 export type LessonStatus = 'done' | 'current' | 'locked'
 
-function lessonTrack(id: string) {
+function lessonTrack(id: string, cumulative = false) {
   const level = advancedLevelFromId(id)
-  return level ? getCourse(level)?.lessons ?? [] : lessons
+  if (level) return getCourse(level)?.lessons ?? []
+  if (cumulative) return lessons
+  const unit = getUnit(getLesson(id)?.unitId ?? id)
+  return unit ? getCourse(unit.level)?.lessons ?? [] : []
 }
 
 export function currentLessonIndex(s: Pick<AppState, 'lessons'>, track = lessons): number {
   const i = track.findIndex((l) => !s.lessons[l.id])
   return i === -1 ? track.length : i
+}
+
+export function preferredHskLevel(s: Pick<AppState, 'lessons' | 'hskLevel'>) {
+  const next = lessons[currentLessonIndex(s)]
+  return s.hskLevel ?? (next ? getUnit(next.unitId)?.level : 4) ?? 4
 }
 
 export function lessonStatus(s: Pick<AppState, 'lessons'>, lesson: Lesson): LessonStatus {
@@ -85,7 +93,7 @@ export function weakWords(s: ReviewProgress, now = Date.now()): Word[] {
 }
 
 export function wordsBeforeLesson(lesson: Lesson): Word[] {
-  const track = lessonTrack(lesson.id)
+  const track = lessonTrack(lesson.id, true)
   const idx = track.indexOf(lesson)
   const ids = new Set<string>()
   for (const l of track.slice(0, idx)) l.newWordIds.forEach((id) => ids.add(id))
