@@ -5,6 +5,7 @@ import { isTheme, themes, type ThemeId } from '../lib/theme'
 
 export function ThemeSwitcher() {
   const theme = useApp((s) => (isTheme(s.theme) ? s.theme : 'moli'))
+  const onboarded = useApp((s) => s.onboarded)
   const setTheme = useApp((s) => s.setTheme)
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -51,10 +52,10 @@ export function ThemeSwitcher() {
   return (
     <>
       <div className="theme-backdrop" aria-hidden="true"><i /></div>
-      <button type="button" className="theme-fab" onClick={() => setOpen(true)} aria-label={`Сменить дизайн. Сейчас: ${current.name}`} title="Сменить дизайн">
+      {onboarded && <button type="button" className="theme-fab" onClick={() => setOpen(true)} aria-label={`Сменить дизайн. Сейчас: ${current.name}`} title="Сменить дизайн">
         <span aria-hidden="true">{current.hanzi}</span>
-      </button>
-      {open && (
+      </button>}
+      {onboarded && open && (
         <dialog ref={dialog} className="theme-sheet" aria-label="Выбор дизайна" onCancel={(event) => { event.preventDefault(); setOpen(false) }}>
           <header>
             <span>Дизайн</span>

@@ -59,7 +59,7 @@ function WritingRun({ speed, onReset }: { speed: boolean; onReset: () => void })
     const points = correct * 2
     if (total) {
       const store = useApp.getState()
-      for (const { id, ok } of handwritingReviews(deck, attempts.current)) store.recordWord(id, ok)
+      for (const { id, ok } of handwritingReviews(deck, attempts.current)) store.recordWord(id, ok ? 'easy' : false)
       store.completeLesson({ xp: points, correct, total, seconds: Math.round((performance.now() - start.current) / 1000) })
     }
     setXp(points)

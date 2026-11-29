@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream'
 import { after, test } from 'node:test'
 import { createElement, Suspense } from 'react'
 import { renderToPipeableStream } from 'react-dom/server'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { createServer } from 'vite'
 
 const memory = new Map()
@@ -11,7 +12,10 @@ const storage = {
   setItem: (key, value) => memory.set(key, value),
   removeItem: (key) => memory.delete(key),
 }
-Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage } })
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: { localStorage: storage, addEventListener: () => {}, removeEventListener: () => {} },
+})
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: storage,
@@ -37,6 +41,36 @@ const { activityWeeks } = await vite.ssrLoadModule('/src/lib/stats.ts')
 const { wordDrill } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { reminderDue } = await vite.ssrLoadModule('/src/lib/pwa.ts')
 const { feedbackAllowed } = await vite.ssrLoadModule('/src/lib/sounds.ts')
+
+test('a lesson loads saved vocabulary from another level before generating its review', async () => {
+  const { LessonRoute } = await vite.ssrLoadModule('/src/pages/Lesson.tsx')
+  const { getWord } = await vite.ssrLoadModule('/src/data/course.ts')
+  const { wordsBeforeLesson } = await vite.ssrLoadModule('/src/lib/progress.ts')
+  const lesson = getCourse(1).lessons[0]
+  const savedId = 'w4-' + Array.from('爱情', (char) => char.codePointAt(0).toString(36)).join('-')
+  const app = useApp.getState()
+  app.addReviewWord(savedId)
+  try {
+    assert.equal(getCourse(4), undefined)
+    assert.equal(getWord(savedId), undefined)
+    const tree = createElement(MemoryRouter, { initialEntries: ['/lesson/' + lesson.id] },
+      createElement(Routes, null, createElement(Route, { path: '/lesson/:id', element: createElement(LessonRoute) })))
+    const markup = await new Promise((resolve, reject) => {
+      const output = new PassThrough()
+      let html = ''
+      output.on('data', (chunk) => { html += chunk })
+      output.on('end', () => resolve(html))
+      const renderer = renderToPipeableStream(createElement(Suspense, null, tree), {
+        onAllReady: () => renderer.pipe(output),
+        onError: reject,
+      })
+    })
+    assert.match(markup, /Запомни это слово/)
+    assert.ok(wordsBeforeLesson(lesson, useApp.getState()).some((word) => word.id === savedId))
+  } finally {
+    app.reset()
+  }
+})
 
 test('saved course renders available words when an advanced dictionary is unavailable', async () => {
   const offline = await createServer({

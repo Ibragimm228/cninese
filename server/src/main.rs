@@ -16,7 +16,7 @@ use argon2::{
     Argon2,
 };
 use axum::{
-    extract::{ConnectInfo, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Query, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -217,7 +217,7 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     if stored.is_some_and(|at| at != s.base) {
         return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));
     }
-    let chest_bonus = motivation::restore_chest_rewards(&tx, user, &mut s.state)?;
+    let chest_bonus = motivation::restore_chest_rewards(&tx, user, &mut s.state, now)?;
     let updated_at = now.max(stored.unwrap_or(0) + 1);
     tx.execute(
         "INSERT INTO progress (user_id, state, xp, streak, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -226,7 +226,11 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     )?;
     motivation::record_week(&tx, user, &week[0], summary.week_xp)?;
     tx.commit()?;
-    Ok(Json(json!({ "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"] })))
+    Ok(Json(json!({
+        "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"],
+        "chestDay": s.state["chestDay"],
+        "walletRev": s.state["walletRev"], "walletAt": s.state["walletAt"], "walletDeviceId": s.state["walletDeviceId"],
+    })))
 }
 
 #[derive(Deserialize)]
@@ -266,7 +270,8 @@ async fn main() {
         .route("/api/register", post(register))
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
-        .route("/api/progress", get(get_progress).put(put_progress))
+        .route("/api/progress", get(get_progress).put(put_progress)
+            .layer(DefaultBodyLimit::max(validate::MAX_SNAPSHOT_BYTES + 4096)))
         .route("/api/league", get(league))
         .route("/api/league/weekly", get(motivation::weekly))
         .route("/api/quests", get(motivation::quests))

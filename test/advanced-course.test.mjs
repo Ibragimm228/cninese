@@ -13,12 +13,12 @@ after(() => vite.close())
 
 const {
   advancedLevelFromId, advancedLessonCount, getCourse, getLesson,
-  getSentence, getSentenceToken, getUnit, getWord, loadCourse,
+  getSentence, getSentenceToken, getUnit, getWord, getWordUnit, loadCourse,
 } = await vite.ssrLoadModule('/src/data/course.ts')
 const { allWords } = await vite.ssrLoadModule('/src/data/curriculum.ts')
-const { generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { exerciseWordIds, generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { buildExam, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
-const { dueWords, isUnlocked, learnedWords, lessonStatus } = await vite.ssrLoadModule('/src/lib/progress.ts')
+const { dueWords, isUnlocked, learnedWords, lessonStatus, wordsBeforeLesson } = await vite.ssrLoadModule('/src/lib/progress.ts')
 
 test('advanced vocabulary is loaded per level; each published HSK list covers exactly its course track', async () => {
   const sources = [
@@ -100,5 +100,74 @@ test('advanced placement, SRS and all three mock exam sections use the chosen le
       assert.equal(examScore(level, questions, questions.map((q) => q.answer)), 300)
       assert.equal(examScore(level, questions, []), 0)
     }
+  }
+})
+
+test('choosing HSK 2 or 3 does not require completing earlier levels', async () => {
+  for (const level of [2, 3]) {
+    const { lessons: [first, second] } = await loadCourse(level)
+    const fresh = { lessons: {} }
+    assert.equal(lessonStatus(fresh, first), 'current')
+    assert.equal(isUnlocked(fresh, first.id), true)
+    assert.equal(isUnlocked(fresh, second.id), false)
+    assert.equal(isUnlocked({ lessons: { [first.id]: {} } }, second.id), true)
+  }
+})
+
+test('a lesson only revisits earlier words in its level and vocabulary the learner has seen', async () => {
+  const [seen] = getCourse(1).lessons[0].newWordIds
+  for (const level of [2, 3]) {
+    const { lessons: [first, second] } = await loadCourse(level)
+    const fresh = { words: {} }
+    assert.deepEqual(wordsBeforeLesson(first, fresh), [])
+    for (const voice of [false, true]) {
+      const exercises = generateLesson(first, { voice, progress: fresh })
+      assert.deepEqual(exercises.filter((e) => e.type === 'intro').map((e) => e.word.id), first.newWordIds)
+      const graded = exercises.filter((e) => e.type !== 'intro' && e.type !== 'build' && e.type !== 'fill')
+      assert.ok(graded.length > 0)
+      assert.ok(graded.flatMap((exercise) => exerciseWordIds(exercise)).every((id) => first.newWordIds.includes(id)))
+    }
+
+    const progress = { words: { [seen]: {} } }
+    assert.deepEqual(wordsBeforeLesson(second, progress).map((word) => word.id), [seen, ...first.newWordIds])
+  }
+})
+
+test('a direct HSK 3 start keeps sentence exercises without scheduling context words', () => {
+  const course = getCourse(3)
+  const lessons = [course.lessons[0], course.lessons.find((lesson) => lesson.kind === 'test')]
+  for (const lesson of lessons) {
+    const exercises = generateLesson(lesson, { voice: false, progress: { words: {} } })
+    const sentences = exercises.filter((exercise) => exercise.type === 'build')
+    assert.ok(sentences.length > 0, lesson.id)
+    for (const exercise of sentences) assert.deepEqual(exerciseWordIds(exercise), [])
+  }
+
+  const sentence = getSentence(lessons[0].sentenceIds[0])
+  const blank = 0
+  const target = getSentenceToken(sentence.id, sentence.tokens[blank])
+  assert.ok(target)
+  assert.deepEqual(exerciseWordIds({ type: 'fill', sentence, blank }), [target.id])
+})
+
+test('course blanks never schedule unseen words from skipped levels', () => {
+  const level = 3
+  const course = getCourse(level)
+  const lesson = course.lessons.find((l) => l.kind === 'test')
+  const sentence = getSentence(lesson.sentenceIds[0])
+  const tokens = sentence.tokens.map((token) => getSentenceToken(sentence.id, token))
+  const skipped = tokens.findIndex((word) => getWordUnit(word?.id)?.level < level)
+  const current = tokens.findIndex((word) => getWordUnit(word?.id)?.level === level)
+  assert.ok(skipped >= 0 && current >= 0)
+  const blank = (index) => ({ type: 'fill', sentence, blank: index })
+  assert.deepEqual(exerciseWordIds(blank(skipped), { level, words: {} }), [])
+  assert.deepEqual(exerciseWordIds(blank(skipped), { level, words: { [tokens[skipped].id]: {} } }), [tokens[skipped].id])
+  assert.deepEqual(exerciseWordIds(blank(current), { level, words: {} }), [tokens[current].id])
+
+  const fills = generateLesson(lesson, { voice: false, progress: { words: {} } }).filter((e) => e.type === 'fill')
+  assert.ok(fills.length > 0)
+  for (const ex of fills) {
+    const word = getSentenceToken(ex.sentence.id, ex.sentence.tokens[ex.blank])
+    assert.equal(getWordUnit(word.id).level, level)
   }
 })

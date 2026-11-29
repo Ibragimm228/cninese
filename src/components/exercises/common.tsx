@@ -5,7 +5,7 @@ import { getSentenceToken } from '../../data/course'
 import { toneColor, toneOf } from '../../lib/pinyin'
 import { useApp } from '../../lib/store'
 
-export type ExResult = { ok: boolean; solution?: string; mistakes?: number; skipped?: boolean }
+export type ExResult = { ok: boolean; solution?: string; mistakes?: number; skipped?: boolean; easy?: boolean }
 
 export type ExProps<T> = {
   ex: T

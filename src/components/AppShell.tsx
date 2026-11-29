@@ -20,7 +20,7 @@ export function AppShell() {
     <div className="app-shell min-h-dvh">
       <aside className="app-sidebar">
         <div className="app-brand">
-          <Logo className="xl:flex [&>span:last-child]:hidden xl:[&>span:last-child]:inline" to="/" />
+          <Logo className="xl:flex [&>span:last-child]:hidden xl:[&>span:last-child]:inline" />
         </div>
         <nav className="app-nav" aria-label="Разделы">
           {NAV.map((n) => (

@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-pub const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 3 * 1024 * 1024;
 const MAX_WORDS: usize = 5050;
 const MAX_LESSONS: usize = 1500;
 /// Most XP one day of honest study can bring.
@@ -56,6 +56,29 @@ fn is_lesson_key(id: &str) -> bool {
         || lesson.strip_prefix('l').is_some_and(|n| in_range(n, lesson_max)))
 }
 
+fn is_word_progress(value: &Value) -> bool {
+    if !value.is_object() {
+        return false;
+    }
+    let Some(card) = value.get("fsrs") else { return true; };
+    let non_negative = |v: &Value, keys: &[&str]| keys.iter().all(|key| v[*key].as_u64().is_some());
+    let legacy_schedule_number = |n: &Value| n.as_f64().is_some_and(|n| n >= 0.0 && n.fract() == 0.0);
+    let Some(state) = card["state"].as_u64().filter(|state| *state <= 3) else { return false; };
+    let stability = card["stability"].as_f64();
+    let difficulty = card["difficulty"].as_f64();
+    let recoverable_due = value.get("due").is_some_and(Value::is_null)
+        && value.get("interval").is_some_and(Value::is_null) && value.get("reps").is_some_and(Value::is_null);
+    non_negative(value, &["lastSeen", "correct", "wrong", "lapses"])
+        && non_negative(card, &["elapsed_days", "learning_steps", "reps", "lapses"])
+        && (legacy_schedule_number(&value["due"]) || recoverable_due)
+        && legacy_schedule_number(&card["scheduled_days"])
+        && if state == 0 {
+            stability == Some(0.0) && difficulty == Some(0.0)
+        } else {
+            stability.is_some_and(|n| n > 0.0) && difficulty.is_some_and(|n| (1.0..=10.0).contains(&n))
+        }
+}
+
 /// Checks a progress snapshot and reduces it to the figures the server itself relies on.
 /// `week` is the list of day keys (YYYY-MM-DD) that make up the current league week.
 pub fn check(state: &Value, week: &[String]) -> Result<Summary, String> {
@@ -95,8 +118,14 @@ pub fn check(state: &Value, week: &[String]) -> Result<Summary, String> {
     }
     let words = state["words"].as_object().unwrap();
     let lessons = state["lessons"].as_object().unwrap();
-    if words.len() > MAX_WORDS || words.iter().any(|(id, value)| !is_word_key(id) || !value.is_object()) {
+    if words.len() > MAX_WORDS || words.iter().any(|(id, value)| !is_word_key(id) || !is_word_progress(value)) {
         return Err("words: invalid vocabulary progress".into());
+    }
+    if state.get("reviewDrift").is_some_and(|drift| {
+        !drift.is_null() && !(drift["s"].as_f64().is_some_and(|s| (-1.0..=1.0).contains(&s))
+            && drift["at"].as_u64().is_some())
+    }) {
+        return Err("reviewDrift: invalid state".into());
     }
     if lessons.len() > MAX_LESSONS || lessons.iter().any(|(id, value)| !is_lesson_key(id) || !value.is_object()) {
         return Err("lessons: invalid lesson progress".into());
@@ -167,6 +196,63 @@ mod tests {
         s["lessons"] = json!({});
         s["words"]["w-123-sense"] = json!(2);
         assert!(check(&s, &week()).is_err());
+    }
+
+    #[test]
+    fn accepts_fsrs_cards_and_legacy_cards_together() {
+        let mut s = good();
+        s["words"] = json!({
+            "w-old": { "reps": 5, "ease": 2.3, "interval": 9, "due": 1795496400000i64, "lastSeen": 1795490000000i64, "correct": 9, "wrong": 2, "lapses": 2 },
+            "w-new": { "fsrs": { "stability": 0.9, "difficulty": 4.2, "elapsed_days": 1, "scheduled_days": 0, "learning_steps": 0, "reps": 3, "lapses": 1, "state": 3 },
+                "due": 1795496400000i64, "lastSeen": 1795490000000i64, "correct": 2, "wrong": 1, "lapses": 1 },
+        });
+        s["reviewDrift"] = json!({ "s": -0.2, "at": 1795490000000i64 });
+        assert!(check(&s, &week()).is_ok());
+        s["words"]["w-new"]["fsrs"]["stability"] = json!(0);
+        assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
+        s["words"]["w-new"]["fsrs"]["stability"] = json!(0.9);
+        s["reviewDrift"]["s"] = json!(2);
+        assert_eq!(check(&s, &week()).unwrap_err(), "reviewDrift: invalid state");
+    }
+
+    #[test]
+    fn accepts_transitional_fsrs_snapshots_with_oversized_legacy_schedules() {
+        let mut s = good();
+        s["words"]["w-legacy"] = json!({
+            "fsrs": {"stability": 1e23, "difficulty": 3.0, "elapsed_days": 0, "scheduled_days": 1e23, "learning_steps": 0, "reps": 40, "lapses": 0, "state": 2},
+            "due": 1e30, "lastSeen": 1795490000000i64, "correct": 40, "wrong": 0, "lapses": 0,
+        });
+        assert!(check(&s, &week()).is_ok());
+        s["words"]["w-legacy"]["due"] = json!(0.5);
+        assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
+    }
+
+    #[test]
+    fn accepts_a_null_due_written_by_an_old_app_for_recovery_on_download() {
+        let mut s = good();
+        s["words"]["w-legacy"] = json!({
+            "fsrs": {"stability": 3.0, "difficulty": 4.0, "elapsed_days": 0, "scheduled_days": 3, "learning_steps": 0, "reps": 2, "lapses": 0, "state": 2},
+            "due": null, "lastSeen": 1795490000000i64, "correct": 3, "wrong": 0, "lapses": 0,
+            "reps": null, "interval": null, "ease": null,
+        });
+        assert!(check(&s, &week()).is_ok());
+        s["words"]["w-legacy"]["interval"] = json!(1);
+        assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
+    }
+
+    #[test]
+    fn full_vocabulary_with_long_review_history_fits_the_snapshot_budget() {
+        let card = json!({
+            "fsrs": {"stability": 22000.89827517, "difficulty": 5.317594723, "elapsed_days": 3200,
+                "scheduled_days": 36500, "learning_steps": 0, "reps": 85000, "lapses": 14000, "state": 2},
+            "due": 6872807148920i64, "lastSeen": 4239853548920i64, "fsrsReviewedAt": 4239853548920i64,
+            "reps": 60000, "interval": 36500, "ease": 2.3587561346579127, "correct": 60000, "wrong": 25000, "lapses": 25000,
+        });
+        let mut s = good();
+        s["words"] = Value::Object((0..5000).map(|i| (format!("w6-ph4-hc7-o09-{i}"), card.clone())).collect());
+        let bytes = s.to_string().len();
+        assert!(bytes > 1536 * 1024 && bytes < MAX_SNAPSHOT_BYTES);
+        assert!(check(&s, &week()).is_ok());
     }
 
     #[test]

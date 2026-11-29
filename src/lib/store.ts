@@ -1,14 +1,17 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { achievements } from '../data/achievements'
-import { companionFor, type CompanionId } from '../data/companions'
+import type { CompanionId } from '../data/companions'
+import type { HskLevel } from '../data/types'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
-import { newProgress, review, type WordProgress } from './srs'
+import { advancePreferences, initialPreferences, readPreferences } from './preferences'
+import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
 import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
+import { advanceWallet, initialWallet, MAX_HEARTS, readWallet } from './wallet'
 
-export const MAX_HEARTS = 5
+export { MAX_HEARTS } from './wallet'
 const HEART_REGEN_MS = 20 * 60 * 1000
 export const REFILL_COST = 350
 export const STORY_XP = 15
@@ -32,27 +35,18 @@ export type Stats = {
   secondsSpent: number
 }
 
-export type AppState = {
-  name: string
+export type AppState = typeof initialWallet & typeof initialPreferences & {
   onboarded: boolean
-  dailyGoal: number
-  companionId: CompanionId
-  theme: ThemeId
   xp: number
   xpByDay: Record<string, number>
   streak: number
   bestStreak: number
   lastActiveDay: string | null
-  freezes: number
-  gems: number
-  hearts: number
-  heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
   stories: Record<string, true>
-  chestDay: string | null
-  chestReceipt: number | null
   localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
+  reviewDrift: ReviewDrift | null
   achievements: Record<string, number>
   settings: Settings
   stats: Stats
@@ -79,12 +73,13 @@ export type CompletionOutcome = {
 
 type Actions = {
   setName: (name: string) => void
-  finishOnboarding: (goal: number) => void
+  finishOnboarding: (name: string, goal: number, level: HskLevel) => void
+  setHskLevel: (level: HskLevel) => void
   setDailyGoal: (goal: number) => void
   setCompanion: (id: CompanionId) => void
   setTheme: (theme: ThemeId) => void
   setSettings: (s: Partial<Settings>) => void
-  recordWord: (wordId: string, ok: boolean) => void
+  recordWord: (wordId: string, answer: Answer) => void
   recordTone: (tone: number, ok: boolean) => void
   recordCharacter: (hanzi: string, ok: boolean) => void
   addReviewWord: (wordId: string) => void
@@ -102,26 +97,20 @@ type Actions = {
 }
 
 const initial: AppState = {
-  name: 'Ученик',
+  ...initialPreferences,
   onboarded: false,
-  dailyGoal: 30,
-  companionId: 'chrollo',
-  theme: 'moli',
   xp: 0,
   xpByDay: {},
   streak: 0,
   bestStreak: 0,
   lastActiveDay: null,
-  freezes: 0,
-  gems: 500,
-  hearts: MAX_HEARTS,
+  ...initialWallet,
   heartsUpdatedAt: Date.now(),
   lessons: {},
   stories: {},
-  chestDay: null,
-  chestReceipt: null,
   localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
+  reviewDrift: null,
   achievements: {},
   toneAccuracy: {},
   characterAccuracy: {},
@@ -141,62 +130,91 @@ function unlockAchievements(s: AppState): string[] {
   return achievements.filter((a) => !s.achievements[a.id] && a.check(s)).map((a) => a.id)
 }
 
+export function hasCompletedOnboarding(s: Partial<AppState>) {
+  return s.onboarded === true
+    || (s.xp ?? 0) > 0 || (s.bestStreak ?? 0) > 0 || (s.streak ?? 0) > 0 || Boolean(s.lastActiveDay || s.reviewDrift)
+    || Object.values(s.stats ?? {}).some((count) => count > 0)
+    || [s.toneAccuracy, s.characterAccuracy, s.stories, s.xpByDay, s.words, s.lessons, s.achievements]
+      .some((records) => Object.keys(records ?? {}).length > 0)
+}
+
+function preferenceSetters(set: (state: Partial<AppState>) => void, get: () => AppState): Pick<Actions, 'setName' | 'finishOnboarding' | 'setHskLevel' | 'setDailyGoal' | 'setCompanion' | 'setTheme'> {
+  const update = (prefs: Partial<Pick<AppState, 'name' | 'dailyGoal' | 'hskLevel' | 'companionId' | 'theme'>>, finish = false) => {
+    const current = get()
+    const changed = (Object.keys(prefs) as (keyof typeof prefs)[]).some((key) => prefs[key] !== current[key])
+    if (changed) set({ ...prefs, ...advancePreferences(current), ...(finish && { onboarded: true }) })
+    else if (finish && !current.onboarded) set({ onboarded: true })
+  }
+  return {
+    setName: (name) => update({ name: name.trim() || initial.name }),
+    finishOnboarding: (name, dailyGoal, hskLevel) => update({ name: name.trim() || initial.name, dailyGoal, hskLevel }, true),
+    setHskLevel: (hskLevel) => update({ hskLevel }),
+    setDailyGoal: (dailyGoal) => update({ dailyGoal }),
+    setCompanion: (companionId) => update({ companionId }),
+    setTheme: (theme) => update({ theme }),
+  }
+}
+
 export const useApp = create<AppState & Actions>()(
   persist(
     (set, get) => ({
       ...initial,
-      setName: (name) => set({ name: name.trim() || 'Ученик' }),
-      finishOnboarding: (goal) => set({ onboarded: true, dailyGoal: goal }),
-      setDailyGoal: (dailyGoal) => set({ dailyGoal }),
-      setCompanion: (companionId) => set({ companionId }),
-      setTheme: (theme) => set({ theme }),
+      ...preferenceSetters(set, get),
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       addReviewWord: (wordId) =>
         set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
-      recordWord: (wordId, ok) =>
-        set((st) => ({
-          words: { ...st.words, [wordId]: review(st.words[wordId], ok) },
-          stats: {
-            ...st.stats,
-            totalAnswers: st.stats.totalAnswers + 1,
-            totalCorrect: st.stats.totalCorrect + (ok ? 1 : 0),
-          },
-        })),
+      recordWord: (wordId, answer) =>
+        set((st) => {
+          const word = st.words[wordId]
+          const now = Math.max(Date.now(), word?.lastSeen ?? 0, st.reviewDrift?.at ?? 0)
+          const predicted = baseRecall(word, now)
+          return {
+            words: { ...st.words, [wordId]: review(word, answer, now) },
+            reviewDrift: updateDrift(st.reviewDrift, predicted, !!answer, now),
+            stats: {
+              ...st.stats,
+              totalAnswers: st.stats.totalAnswers + 1,
+              totalCorrect: st.stats.totalCorrect + Number(!!answer),
+            },
+          }
+        }),
       recordTone: (tone, ok) => set((st) => ({
         toneAccuracy: tally(st.toneAccuracy, String(tone), ok),
         stats: { ...st.stats, tonesCorrect: st.stats.tonesCorrect + Number(ok) },
       })),
       recordCharacter: (hanzi, ok) => set((st) => ({ characterAccuracy: tally(st.characterAccuracy, hanzi, ok) })),
       loseHeart: () =>
-        set((st) => ({
-          hearts: Math.max(0, st.hearts - 1),
+        set((st) => st.hearts > 0 ? {
+          ...advanceWallet(st),
+          hearts: st.hearts - 1,
           heartsUpdatedAt: st.hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt,
-        })),
+        } : st),
       regenHearts: () => {
         const st = get()
         if (st.hearts >= MAX_HEARTS) return
         const gained = Math.floor((Date.now() - st.heartsUpdatedAt) / HEART_REGEN_MS)
         if (gained <= 0) return
         const hearts = Math.min(MAX_HEARTS, st.hearts + gained)
-        set({ hearts, heartsUpdatedAt: hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt + gained * HEART_REGEN_MS })
+        set({ ...advanceWallet(st), hearts, heartsUpdatedAt: hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt + gained * HEART_REGEN_MS })
       },
       refillHearts: () => {
         const st = get()
         if (st.gems < REFILL_COST || st.hearts >= MAX_HEARTS) return false
-        set({ gems: st.gems - REFILL_COST, hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
+        set({ ...advanceWallet(st), gems: st.gems - REFILL_COST, hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
         return true
       },
       buyFreeze: () => {
+        get().syncStreak()
         const st = get()
         if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
-        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
+        set({ ...advanceWallet(st), gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
         return true
       },
       openChest: () => {
         const state = get()
         const day = dayKey()
         if (state.chestDay === day || dailyQuests(state, day).some((q) => q.progress < q.target)) return false
-        set({ chestDay: day, gems: state.gems + CHEST_GEMS })
+        set({ ...advanceWallet(state), chestDay: day, gems: state.gems + CHEST_GEMS })
         return true
       },
       settleLeague: (week) => set((state) => {
@@ -211,9 +229,9 @@ export const useApp = create<AppState & Actions>()(
         const yesterday = addDays(today, -1)
         if (st.lastActiveDay === today || st.lastActiveDay === yesterday) return
         const missed = Math.round((new Date(today).getTime() - new Date(st.lastActiveDay).getTime()) / 86400000) - 1
-        if (missed <= st.freezes) {
-          set({ freezes: st.freezes - missed, lastActiveDay: yesterday })
-        } else {
+        if (missed > 0 && missed <= st.freezes) {
+          set({ ...advanceWallet(st), freezes: st.freezes - missed, lastActiveDay: yesterday })
+        } else if (missed > 0) {
           set({ streak: 0 })
         }
       },
@@ -251,6 +269,7 @@ export const useApp = create<AppState & Actions>()(
           bestStreak: Math.max(st.bestStreak, streak),
           lastActiveDay: today,
           gems: st.gems + gemsEarned,
+          ...(gemsEarned ? advanceWallet(st) : {}),
           lessons,
           stories: r.storyId ? { ...st.stories, [r.storyId]: true } : st.stories,
           stats: {
@@ -270,10 +289,16 @@ export const useApp = create<AppState & Actions>()(
     }),
     {
       name: 'moli-progress',
-      version: 1,
-      merge: (persisted, current) => {
+      version: 3,
+      migrate: (persisted) => {
         const saved = persisted as Partial<AppState> | undefined
-        return { ...current, ...saved, companionId: companionFor(saved?.companionId ?? current.companionId).id }
+        return { ...saved, words: migrateWords(saved?.words ?? {}) }
+      },
+      merge: (persisted, current) => {
+        const { economyUpdatedAt, ...saved } = (persisted ?? {}) as Partial<AppState> & { economyUpdatedAt?: number }
+        return { ...current, ...saved, ...readWallet({ ...current, ...saved, walletAt: saved.walletAt, economyUpdatedAt }),
+          onboarded: hasCompletedOnboarding(saved),
+          ...readPreferences(saved) }
       },
     },
   ),

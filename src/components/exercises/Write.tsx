@@ -9,6 +9,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
   const w = ex.word
   const addStat = useApp((s) => s.addStat)
   const ref = useRef<HanziWriterHandle>(null)
+  const demoUsed = useRef(false)
   const [mistakes, setMistakes] = useState(0)
   const [complete, setComplete] = useState(false)
   const [skipped, setSkipped] = useState(false)
@@ -28,7 +29,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
               setComplete(true)
               addStat('charsWritten')
               useApp.getState().recordCharacter(w.hanzi, m === 0)
-              onChange({ ok: true, mistakes: m })
+              onChange({ ok: true, mistakes: m, easy: m === 0 && !demoUsed.current })
             }}
           />
         </div>
@@ -50,7 +51,7 @@ export function WriteEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'wri
           )}
           {!complete && (
             <div className="flex gap-2">
-              <button type="button" onClick={() => ref.current?.demo()} className="layout-target rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink">
+              <button type="button" onClick={() => { demoUsed.current = true; ref.current?.demo() }} className="layout-target rounded-xl border-2 border-paper-3 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-ink-soft hover:border-ink hover:text-ink">
                 Показать
               </button>
               <button
