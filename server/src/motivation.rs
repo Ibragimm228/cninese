@@ -146,6 +146,7 @@ pub fn restore_chest_rewards(db: &Connection, user: i64, state: &mut Value) -> R
         let gems = state["gems"].as_i64().unwrap_or(0);
         state["gems"] = json!(gems.saturating_add(bonus));
         state["chestReceipt"] = json!(receipt);
+        state["economyUpdatedAt"] = json!(receipt.max(state["economyUpdatedAt"].as_i64().unwrap_or(0)));
         if let Some(day) = last_day.filter(|day| day.as_str() > state["chestDay"].as_str().unwrap_or("")) {
             state["chestDay"] = json!(day);
         }
@@ -197,10 +198,12 @@ fn claim_reward(db: &mut Connection, user: i64, claim: Claim, now: i64) -> Resul
     state["chestDay"] = json!(day);
     let version = now.max(updated_at + 1);
     state["chestReceipt"] = json!(version);
+    let economy_updated_at = version.max(state["economyUpdatedAt"].as_i64().unwrap_or(0).saturating_add(1));
+    state["economyUpdatedAt"] = json!(economy_updated_at);
     tx.execute("INSERT INTO chest_claims (user_id, day, claimed_at) VALUES (?1, ?2, ?3)", params![user, day, version])?;
     tx.execute("UPDATE progress SET state = ?1, updated_at = ?2 WHERE user_id = ?3", params![state.to_string(), version, user])?;
     tx.commit()?;
-    Ok(json!({ "day": day, "gems": gems, "reward": CHEST_GEMS, "updatedAt": version }))
+    Ok(json!({ "day": day, "gems": gems, "reward": CHEST_GEMS, "updatedAt": version, "economyUpdatedAt": economy_updated_at }))
 }
 
 #[cfg(test)]
@@ -300,9 +303,11 @@ mod tests {
         let result = claim_reward(&mut db, 1, claim(), now).ok().unwrap();
         assert_eq!(result["gems"], 540);
         assert_eq!(result["updatedAt"], now + 1);
+        assert_eq!(result["economyUpdatedAt"], now + 1);
         assert_eq!(claim_reward(&mut db, 1, claim(), now).err().unwrap().0, StatusCode::CONFLICT);
         let (saved, _) = load_progress(&db, 1).ok().unwrap();
         assert_eq!(saved["gems"], 540);
+        assert_eq!(saved["economyUpdatedAt"], now + 1);
         assert_eq!(saved["chestDay"], "2026-11-24");
         let mut more_xp = json!({ "xp": 60, "gems": 520 });
         assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(40));
@@ -310,8 +315,10 @@ mod tests {
         assert_eq!(more_xp["chestReceipt"], now + 1);
         assert_eq!(more_xp["chestDay"], "2026-11-24");
         more_xp["gems"] = json!(360);
+        more_xp["economyUpdatedAt"] = json!(now + 10);
         assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(0));
         assert_eq!(more_xp["gems"], 360);
+        assert_eq!(more_xp["economyUpdatedAt"], now + 10);
         let mut old_client = json!({ "gems": 540, "chestDay": "2026-11-24" });
         assert_eq!(restore_chest_rewards(&db, 1, &mut old_client).ok(), Some(0));
         assert_eq!(old_client["chestReceipt"], now + 1);

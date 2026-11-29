@@ -226,7 +226,10 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     )?;
     motivation::record_week(&tx, user, &week[0], summary.week_xp)?;
     tx.commit()?;
-    Ok(Json(json!({ "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"], "chestDay": s.state["chestDay"] })))
+    Ok(Json(json!({
+        "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"],
+        "chestDay": s.state["chestDay"], "economyUpdatedAt": s.state["economyUpdatedAt"],
+    })))
 }
 
 #[derive(Deserialize)]

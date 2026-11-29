@@ -45,6 +45,7 @@ export type AppState = {
   lastActiveDay: string | null
   freezes: number
   gems: number
+  economyUpdatedAt: number
   hearts: number
   heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
@@ -115,6 +116,7 @@ const initial: AppState = {
   lastActiveDay: null,
   freezes: 0,
   gems: 500,
+  economyUpdatedAt: 0,
   hearts: MAX_HEARTS,
   heartsUpdatedAt: Date.now(),
   lessons: {},
@@ -142,6 +144,8 @@ const initial: AppState = {
 function unlockAchievements(s: AppState): string[] {
   return achievements.filter((a) => !s.achievements[a.id] && a.check(s)).map((a) => a.id)
 }
+
+const nextEconomyUpdate = (state: AppState) => Math.max(Date.now(), state.economyUpdatedAt + 1)
 
 export const useApp = create<AppState & Actions>()(
   persist(
@@ -191,20 +195,20 @@ export const useApp = create<AppState & Actions>()(
       refillHearts: () => {
         const st = get()
         if (st.gems < REFILL_COST || st.hearts >= MAX_HEARTS) return false
-        set({ gems: st.gems - REFILL_COST, hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
+        set({ gems: st.gems - REFILL_COST, economyUpdatedAt: nextEconomyUpdate(st), hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
         return true
       },
       buyFreeze: () => {
         const st = get()
         if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
-        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
+        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1, economyUpdatedAt: nextEconomyUpdate(st) })
         return true
       },
       openChest: () => {
         const state = get()
         const day = dayKey()
         if (state.chestDay === day || dailyQuests(state, day).some((q) => q.progress < q.target)) return false
-        set({ chestDay: day, gems: state.gems + CHEST_GEMS })
+        set({ chestDay: day, gems: state.gems + CHEST_GEMS, economyUpdatedAt: nextEconomyUpdate(state) })
         return true
       },
       settleLeague: (week) => set((state) => {
@@ -219,9 +223,9 @@ export const useApp = create<AppState & Actions>()(
         const yesterday = addDays(today, -1)
         if (st.lastActiveDay === today || st.lastActiveDay === yesterday) return
         const missed = Math.round((new Date(today).getTime() - new Date(st.lastActiveDay).getTime()) / 86400000) - 1
-        if (missed <= st.freezes) {
-          set({ freezes: st.freezes - missed, lastActiveDay: yesterday })
-        } else {
+        if (missed > 0 && missed <= st.freezes) {
+          set({ freezes: st.freezes - missed, lastActiveDay: yesterday, economyUpdatedAt: nextEconomyUpdate(st) })
+        } else if (missed > 0) {
           set({ streak: 0 })
         }
       },
@@ -259,6 +263,7 @@ export const useApp = create<AppState & Actions>()(
           bestStreak: Math.max(st.bestStreak, streak),
           lastActiveDay: today,
           gems: st.gems + gemsEarned,
+          economyUpdatedAt: gemsEarned ? nextEconomyUpdate(st) : st.economyUpdatedAt,
           lessons,
           stories: r.storyId ? { ...st.stories, [r.storyId]: true } : st.stories,
           stats: {

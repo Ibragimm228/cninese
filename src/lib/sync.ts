@@ -51,14 +51,24 @@ function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | u
 
 const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
 
+function economyVersion(state: Partial<AppState>) {
+  return Math.max(state.economyUpdatedAt ?? 0, state.chestReceipt ?? 0, Date.parse(state.chestDay ?? '') || 0)
+}
+
 function mergeProgress(local: AppState, remote: Partial<AppState>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
   const remoteStreak = remote.lastActiveDay === lastActiveDay ? remote.streak ?? 0 : 0
   const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
+  const localEconomy = economyVersion(local)
+  const remoteEconomy = economyVersion(remote)
+  const economy = remoteEconomy > 0 && remoteEconomy >= localEconomy ? remote : local
+  const hearts = (remote.heartsUpdatedAt ?? 0) > local.heartsUpdatedAt ? remote : local
   return {
-    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) =>
-      b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.correct + b.wrong > a.correct + a.wrong) ? b : a),
+    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
+      ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
+      correct: Math.max(a.correct, b.correct), wrong: Math.max(a.wrong, b.wrong), lapses: Math.max(a.lapses, b.lapses),
+    })),
     reviewDrift: remote.reviewDrift && remote.reviewDrift.at > (local.reviewDrift?.at ?? 0) ? remote.reviewDrift : local.reviewDrift,
     xpByDay,
     xp: Math.max(local.xp, remote.xp ?? 0, Object.values(xpByDay).reduce((total, xp) => total + xp, 0)),
@@ -73,8 +83,13 @@ function mergeProgress(local: AppState, remote: Partial<AppState>): Partial<AppS
     stats: { ...local.stats, ...mergeRecords(local.stats, remote.stats, Math.max) },
     toneAccuracy: mergeRecords(local.toneAccuracy, remote.toneAccuracy, accuracy),
     characterAccuracy: mergeRecords(local.characterAccuracy, remote.characterAccuracy, accuracy),
-    // Keep the local wallet and receipt paired; the server restores any missing claims.
-    chestDay: remote.chestReceipt == null ? latestDay(local.chestDay, remote.chestDay) : local.chestDay,
+    gems: economy.gems ?? local.gems,
+    freezes: economy.freezes ?? local.freezes,
+    chestDay: economy.chestDay === undefined ? local.chestDay : economy.chestDay,
+    chestReceipt: economy.chestReceipt === undefined ? local.chestReceipt : economy.chestReceipt,
+    economyUpdatedAt: Math.max(localEconomy, remoteEconomy),
+    hearts: hearts.hearts ?? local.hearts,
+    heartsUpdatedAt: hearts.heartsUpdatedAt ?? local.heartsUpdatedAt,
   }
 }
 
@@ -135,15 +150,16 @@ async function upload(): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const body = { state: snapshot(), offset: timezoneOffset(), base }
     try {
-      const { updatedAt, chestBonus = 0, chestReceipt = null, chestDay } = await call<{
-        updatedAt: number; chestBonus?: number; chestReceipt?: number | null; chestDay?: string | null
+      const { updatedAt, chestBonus = 0, chestReceipt = null, chestDay, economyUpdatedAt } = await call<{
+        updatedAt: number; chestBonus?: number; chestReceipt?: number | null; chestDay?: string | null; economyUpdatedAt?: number | null
       }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
       if (session()?.token !== token) return
       localStorage.setItem(BASE, String(updatedAt))
       const current = useApp.getState()
       const latestChestDay = latestDay(current.chestDay, chestDay)
-      if (chestBonus || chestReceipt !== current.chestReceipt || latestChestDay !== current.chestDay) {
-        applyUploadState({ gems: current.gems + chestBonus, chestReceipt, chestDay: latestChestDay })
+      const economyVersion = Math.max(current.economyUpdatedAt, economyUpdatedAt ?? chestReceipt ?? 0)
+      if (chestBonus || chestReceipt !== current.chestReceipt || latestChestDay !== current.chestDay || economyVersion !== current.economyUpdatedAt) {
+        applyUploadState({ gems: current.gems + chestBonus, chestReceipt, chestDay: latestChestDay, economyUpdatedAt: economyVersion })
       }
       setUploadFailed(false)
       return
@@ -172,6 +188,7 @@ export async function pull(): Promise<void> {
       words: state.words ? migrateWords(state.words) : current.words,
       reviewDrift: state.reviewDrift ?? null,
       chestReceipt: typeof state.chestReceipt === 'number' ? state.chestReceipt : null,
+      economyUpdatedAt: economyVersion(state),
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,
     })
@@ -223,13 +240,21 @@ export function claimChest(): Promise<void> {
     if (!token || session()?.token !== token) throw new Error('session changed')
     await upload()
     if (session()?.token !== token) throw new Error('session changed')
-    const { day, gems, updatedAt } = await call<{ day: string; gems: number; updatedAt: number }>('/api/chest/claim', {
+    const walletVersion = useApp.getState().economyUpdatedAt
+    const { day, gems, reward, updatedAt, economyUpdatedAt } = await call<{
+      day: string; gems: number; reward: number; updatedAt: number; economyUpdatedAt?: number
+    }>('/api/chest/claim', {
       method: 'POST',
       body: JSON.stringify({ day: dayKey(), offset: timezoneOffset() }),
     })
     if (session()?.token !== token) throw new Error('session changed')
     localStorage.setItem(BASE, String(updatedAt))
-    useApp.setState({ chestDay: day, chestReceipt: updatedAt, gems })
+    useApp.setState((current) => ({
+      chestDay: latestDay(current.chestDay, day),
+      chestReceipt: updatedAt,
+      gems: current.economyUpdatedAt === walletVersion ? gems : current.gems + reward,
+      economyUpdatedAt: Math.max(current.economyUpdatedAt, economyUpdatedAt ?? updatedAt),
+    }))
   })
 }
 
