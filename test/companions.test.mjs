@@ -642,6 +642,34 @@ test('upgrading the same expired username account keeps its unsynced lessons', a
   assert.equal(uploads[0].lessons['u1-l1'].times, 1)
 })
 
+test('signing in merges guest lessons with the account backup', async (t) => {
+  get().reset()
+  const key = 'moli-account-progress:guest-merge-account'
+  const today = dayKey()
+  const yesterday = addDays(today, -1)
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  localStorage.setItem(key, JSON.stringify({
+    name: 'Saved learner', xp: 15, xpByDay: { [yesterday]: 15 }, lastActiveDay: yesterday, streak: 1, bestStreak: 1,
+    lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() - 86_400_000 } },
+  }))
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem(key)
+  })
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'guest-merge-token', name: 'Saved learner', accountId: 'guest-merge-account' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId: 'guest-merge-account' })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 1 })
+  })
+  await signIn('login', 'learner@example.com', 'new-password')
+  assert.deepEqual(Object.keys(uploads[0].lessons).sort(), ['u1-l1', 'u1-l2'])
+  assert.deepEqual(uploads[0].xpByDay, { [today]: 15, [yesterday]: 15 })
+  assert.equal(get().name, 'Saved learner')
+})
+
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
   get().reset()
   t.after(() => {

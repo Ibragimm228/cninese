@@ -303,7 +303,12 @@ function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
       localStorage.removeItem(STASH + verifiedLegacyOwner)
     }
     const recovered = JSON.parse(backup) as Partial<AppState>
-    applyUploadState({ ...recovered, words: migrateWords(recovered.words ?? {}), localAccountId: accountId })
+    applyUploadState({
+      ...recovered,
+      ...(currentOwner ? { words: migrateWords(recovered.words ?? {}) } : mergeProgress(current, recovered)),
+      ...readPreferences(recovered),
+      localAccountId: accountId,
+    })
   } else {
     applyUploadState({ localAccountId: accountId })
   }
