@@ -89,6 +89,28 @@ test('new, reviewed and migrated cards still permit a finite due date in an old 
   }
 })
 
+test('early successes count and update drift without advancing the FSRS learning step', (t) => {
+  let clock = now
+  t.mock.method(Date, 'now', () => clock)
+  useApp.getState().reset()
+  useApp.getState().recordWord('first', true)
+  const before = useApp.getState()
+  const first = before.words.first
+  assert.equal(first.fsrs.state, State.Learning)
+  clock += 10_000
+  useApp.getState().recordWord('first', true)
+  const after = useApp.getState()
+  assert.deepEqual(after.words.first, { ...first, correct: 2 })
+  assert.equal(after.stats.totalAnswers, 2)
+  assert.equal(after.reviewDrift.at, clock)
+  assert.notEqual(after.reviewDrift.s, before.reviewDrift.s)
+
+  const wrong = review(first, false, clock)
+  assert.equal(wrong.wrong, 1)
+  assert.ok(wrong.due < first.due)
+  assert.equal(review(after.words.first, true, first.due).fsrs.state, State.Review)
+})
+
 test('drift predicts before observing the label, shares state across words, and resets the following day', () => {
   const card = review(undefined, true, now - day)
   const p = baseRecall(card, now)

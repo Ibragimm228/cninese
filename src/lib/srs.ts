@@ -77,6 +77,9 @@ export function migrateWords(words: Record<string, TransitionalProgress | Legacy
 
 export function review(p: WordProgress | undefined, answer: Answer, now = Date.now()): WordProgress {
   const current = p ?? newProgress(now)
+  if (answer && current.fsrs.state !== State.New && now < current.due) {
+    return { ...current, correct: current.correct + 1 }
+  }
   const grade: Grade = !answer ? Rating.Again : answer === 'easy' && current.fsrs.state === State.Review ? Rating.Easy : Rating.Good
   const { card } = scheduler.next(cardInput(current), now, grade)
   return {
