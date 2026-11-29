@@ -39,6 +39,44 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const snapshot = () => JSON.parse(JSON.stringify(useApp.getState())) as Record<string, unknown>
+type SavedProgress = { state: Partial<AppState> | null; updatedAt: number }
+
+function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | undefined, combine: (a: T, b: T) => T) {
+  const merged = { ...local }
+  for (const [key, value] of Object.entries(remote ?? {})) {
+    merged[key] = Object.hasOwn(local, key) ? combine(local[key], value) : value
+  }
+  return merged
+}
+
+const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
+
+function mergeProgress(local: AppState, remote: Partial<AppState>): Partial<AppState> {
+  const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
+  const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
+  const remoteStreak = remote.lastActiveDay === lastActiveDay ? remote.streak ?? 0 : 0
+  const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
+  return {
+    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) =>
+      b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.correct + b.wrong > a.correct + a.wrong) ? b : a),
+    reviewDrift: remote.reviewDrift && remote.reviewDrift.at > (local.reviewDrift?.at ?? 0) ? remote.reviewDrift : local.reviewDrift,
+    xpByDay,
+    xp: Math.max(local.xp, remote.xp ?? 0, Object.values(xpByDay).reduce((total, xp) => total + xp, 0)),
+    lessons: mergeRecords(local.lessons, remote.lessons, (a, b) => ({
+      times: Math.max(a.times, b.times), bestAccuracy: Math.max(a.bestAccuracy, b.bestAccuracy), lastAt: Math.max(a.lastAt, b.lastAt),
+    })),
+    lastActiveDay,
+    streak: Math.max(local.lastActiveDay === lastActiveDay ? local.streak : 0, remoteStreak),
+    bestStreak: Math.max(local.bestStreak, remote.bestStreak ?? 0),
+    stories: { ...remote.stories, ...local.stories },
+    achievements: mergeRecords(local.achievements, remote.achievements, Math.min),
+    stats: { ...local.stats, ...mergeRecords(local.stats, remote.stats, Math.max) },
+    toneAccuracy: mergeRecords(local.toneAccuracy, remote.toneAccuracy, accuracy),
+    characterAccuracy: mergeRecords(local.characterAccuracy, remote.characterAccuracy, accuracy),
+    // Keep the local wallet and receipt paired; the server restores any missing claims.
+    chestDay: remote.chestReceipt == null ? latestDay(local.chestDay, remote.chestDay) : local.chestDay,
+  }
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined
 /** Whose progress this tab holds; another tab may have signed in as someone else since. */
@@ -46,6 +84,7 @@ let owner = session()?.token
 
 let writes = Promise.resolve()
 let uploadFailed = false
+let applyingUpload = false
 const uploadListeners = new Set<() => void>()
 
 export const progressUploadFailed = () => uploadFailed
@@ -61,6 +100,15 @@ function setUploadFailed(failed: boolean) {
   uploadListeners.forEach((listener) => listener())
 }
 
+function applyUploadState(state: Partial<AppState>) {
+  applyingUpload = true
+  try {
+    useApp.setState(state)
+  } finally {
+    applyingUpload = false
+  }
+}
+
 function write(operation: () => Promise<void>) {
   const next = writes.then(operation)
   writes = next.catch(() => {})
@@ -73,7 +121,6 @@ export function push(): Promise<void> {
     if (!token || session()?.token !== token) return
     try {
       await upload()
-      if (owner === token) setUploadFailed(false)
     } catch (error) {
       if (owner === token) setUploadFailed(true)
       throw error
@@ -81,37 +128,45 @@ export function push(): Promise<void> {
   })
 }
 
-async function upload(retry = true): Promise<void> {
-  if (!API || !owner || session()?.token !== owner) return
-  try {
-    const body = { state: snapshot(), offset: timezoneOffset(), base: Number(localStorage.getItem(BASE) ?? 0) }
-    const token = owner
-    const { updatedAt, chestBonus = 0, chestReceipt = null } = await call<{ updatedAt: number; chestBonus?: number; chestReceipt?: number | null }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
-    if (session()?.token !== token) return
-    localStorage.setItem(BASE, String(updatedAt))
-    if (chestBonus || chestReceipt !== useApp.getState().chestReceipt) {
-      useApp.setState((s) => ({ gems: s.gems + chestBonus, chestReceipt }))
+async function upload(): Promise<void> {
+  const token = owner
+  if (!API || !token || session()?.token !== token) return
+  let base = Number(localStorage.getItem(BASE) ?? 0)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const body = { state: snapshot(), offset: timezoneOffset(), base }
+    try {
+      const { updatedAt, chestBonus = 0, chestReceipt = null, chestDay } = await call<{
+        updatedAt: number; chestBonus?: number; chestReceipt?: number | null; chestDay?: string | null
+      }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+      if (session()?.token !== token) return
+      localStorage.setItem(BASE, String(updatedAt))
+      const current = useApp.getState()
+      const latestChestDay = latestDay(current.chestDay, chestDay)
+      if (chestBonus || chestReceipt !== current.chestReceipt || latestChestDay !== current.chestDay) {
+        applyUploadState({ gems: current.gems + chestBonus, chestReceipt, chestDay: latestChestDay })
+      }
+      setUploadFailed(false)
+      return
+    } catch (e) {
+      if (attempt === 2 || !(e instanceof Error) || e.message !== STALE) throw e
+      if (session()?.token !== token) return
+      const { state, updatedAt } = await call<SavedProgress>('/api/progress')
+      if (session()?.token !== token) return
+      if (state) applyUploadState(mergeProgress(useApp.getState(), state))
+      base = updatedAt
     }
-  } catch (e) {
-    // another device saved first: catch up with it instead of overwriting its lessons
-    if (retry && e instanceof Error && e.message === STALE) await download(true)
-    else throw e
   }
 }
 
 /** Takes the server copy unless this device is further along (a tie goes to the server), otherwise uploads this one. */
 export async function pull(): Promise<void> {
-  await download(false)
-}
-
-async function download(fromUpload: boolean): Promise<void> {
-  if (!API || !session()) return
-  const { state, updatedAt } = await call<{ state: Partial<AppState> | null; updatedAt: number }>('/api/progress')
+  const token = session()?.token
+  if (!API || !token) return
+  const { state, updatedAt } = await call<SavedProgress>('/api/progress')
+  if (session()?.token !== token) return
   const current = useApp.getState()
-  const preferServer = state && (state.xp ?? 0) >= current.xp
-  if (fromUpload && uploadFailed && preferServer) throw new Error(STALE)
   localStorage.setItem(BASE, String(updatedAt))
-  if (preferServer) {
+  if (state && (state.xp ?? 0) >= current.xp) {
     useApp.setState({
       ...state,
       words: state.words ? migrateWords(state.words) : current.words,
@@ -120,8 +175,7 @@ async function download(fromUpload: boolean): Promise<void> {
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,
     })
-  } else if (fromUpload) await upload(false)
-  else await push()
+  } else await push()
 }
 
 export async function signIn(mode: 'login' | 'register', name: string, password: string): Promise<Session> {
@@ -194,7 +248,7 @@ export function startSync() {
   useApp.subscribe((s, prev) => {
     // everything but the look of the site is saved, including the companion and settings
     const changed = (Object.keys(s) as (keyof typeof s)[]).some((k) => k !== 'theme' && s[k] !== prev[k])
-    if (!session() || !changed) return
+    if (applyingUpload || !session() || !changed) return
     clearTimeout(timer)
     timer = setTimeout(() => void push().catch(() => {}), 2500)
   })

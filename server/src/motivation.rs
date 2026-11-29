@@ -133,19 +133,22 @@ fn claimed(db: &Connection, user: i64, day: &str) -> rusqlite::Result<bool> {
 }
 
 pub fn restore_chest_rewards(db: &Connection, user: i64, state: &mut Value) -> Result<i64, ApiError> {
-    let (last_receipt, missing): (Option<i64>, i64) = db.query_row(
-        "SELECT max(claimed_at), count(*) FILTER (WHERE claimed_at > coalesce(
+    let (last_receipt, last_day, missing): (Option<i64>, Option<String>, i64) = db.query_row(
+        "SELECT max(claimed_at), max(day), count(*) FILTER (WHERE claimed_at > coalesce(
              (SELECT max(claimed_at) FROM chest_claims WHERE user_id = ?1
               AND (claimed_at = ?2 OR (?2 IS NULL AND day = ?3))), 0))
          FROM chest_claims WHERE user_id = ?1",
         params![user, state["chestReceipt"].as_i64(), state["chestDay"].as_str()],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     if let Some(receipt) = last_receipt {
         let bonus = missing * CHEST_GEMS;
         let gems = state["gems"].as_i64().unwrap_or(0);
         state["gems"] = json!(gems.saturating_add(bonus));
         state["chestReceipt"] = json!(receipt);
+        if let Some(day) = last_day.filter(|day| day.as_str() > state["chestDay"].as_str().unwrap_or("")) {
+            state["chestDay"] = json!(day);
+        }
         return Ok(bonus);
     }
     Ok(0)
@@ -305,6 +308,7 @@ mod tests {
         assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(40));
         assert_eq!(more_xp["gems"], 560);
         assert_eq!(more_xp["chestReceipt"], now + 1);
+        assert_eq!(more_xp["chestDay"], "2026-11-24");
         more_xp["gems"] = json!(360);
         assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(0));
         assert_eq!(more_xp["gems"], 360);

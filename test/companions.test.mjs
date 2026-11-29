@@ -28,7 +28,8 @@ const vite = await createServer({
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
 const { progressUploadFailed, pull, push, signIn, subscribeProgressUpload } = await vite.ssrLoadModule('/src/lib/sync.ts')
-const { dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
+const { addDays, dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
+const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const get = useApp.getState
@@ -123,7 +124,7 @@ test('a rejected progress upload is reported and a successful retry clears it', 
   assert.deepEqual(statuses, [true, false])
 })
 
-test('retrying a failed upload preserves unsent cards when another device saved at the same XP', async (t) => {
+test('retrying a failed upload merges reviews even if the other device saves again', async (t) => {
   get().reset()
   t.after(() => {
     localStorage.removeItem('moli-session')
@@ -132,6 +133,9 @@ test('retrying a failed upload preserves unsent cards when another device saved 
   const attempts = []
   let remote = { state: null, updatedAt: 0 }
   let unavailable = false
+  const today = dayKey()
+  const firstDay = addDays(today, -1)
+  let anotherRemoteCard
   t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
     if (url.endsWith('/api/login')) return Response.json({ token: 'test-retry', name: 'Test' })
     assert.ok(url.endsWith('/api/progress'))
@@ -139,30 +143,55 @@ test('retrying a failed upload preserves unsent cards when another device saved 
     const snapshot = JSON.parse(body)
     attempts.push(snapshot)
     if (unavailable) return Response.json({ error: 'server unavailable' }, { status: 503 })
+    if (snapshot.base === 2) {
+      remote.state.words['w-extra'] = anotherRemoteCard
+      remote.updatedAt++
+    }
     if (snapshot.base !== remote.updatedAt) {
       return Response.json({ error: 'progress changed on another device' }, { status: 409 })
     }
-    remote = { state: snapshot.state, updatedAt: remote.updatedAt + 1 }
-    return Response.json({ updatedAt: remote.updatedAt })
+    const chestReceipt = remote.state?.chestReceipt ?? null
+    const chestDay = remote.state?.chestDay ?? null
+    const chestBonus = chestReceipt && !snapshot.state.chestReceipt && !snapshot.state.chestDay ? 40 : 0
+    remote = { state: { ...snapshot.state, gems: snapshot.state.gems + chestBonus, chestReceipt, chestDay }, updatedAt: remote.updatedAt + 1 }
+    return Response.json({ updatedAt: remote.updatedAt, chestBonus, chestReceipt, chestDay })
   })
   await signIn('login', 'Test', 'example')
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, correct: 1, total: 1, seconds: 10 })
+  useApp.setState({ gems: 300 })
   get().recordWord('w-g0w', true)
+  get().recordWord('w-shared', true)
   const card = get().words['w-g0w']
+  const lastSeen = get().words['w-shared'].lastSeen
+  const cardFromRemote = review(undefined, false, lastSeen + 1)
+  anotherRemoteCard = review(undefined, true, lastSeen + 2)
   unavailable = true
   await assert.rejects(push(), /server unavailable/)
   unavailable = false
-  remote = { state: { xp: get().xp, words: {} }, updatedAt: 2 }
-
-  await assert.rejects(push(), /progress changed on another device/)
-  assert.equal(progressUploadFailed(), true)
-  assert.deepEqual(get().words['w-g0w'], card)
-  assert.equal(localStorage.getItem('moli-sync-base'), '1')
-
-  get().completeLesson({ xp: 15, correct: 1, total: 1, seconds: 10 })
+  remote = {
+    state: {
+      xp: get().xp, xpByDay: { [firstDay]: get().xp }, lastActiveDay: firstDay, streak: 1, bestStreak: 1,
+      words: { 'w-remote': cardFromRemote, 'w-shared': cardFromRemote },
+      lessons: { 'u1-l2': { times: 1, bestAccuracy: 0.5, lastAt: lastSeen - 86_400_000 } },
+      chestDay: firstDay, chestReceipt: 2, gems: 540,
+    },
+    updatedAt: 2,
+  }
   await push()
+
+  const mergedWords = { 'w-g0w': card, 'w-shared': cardFromRemote, 'w-remote': cardFromRemote, 'w-extra': anotherRemoteCard }
   assert.equal(progressUploadFailed(), false)
-  assert.equal(attempts.at(-1).base, 2)
-  assert.deepEqual(remote.state.words['w-g0w'], card)
+  assert.deepEqual(attempts.slice(-3).map(({ base }) => base), [1, 2, 3])
+  assert.deepEqual(remote.state.words, mergedWords)
+  assert.deepEqual(get().words, mergedWords)
+  assert.equal(get().xp, 30)
+  assert.deepEqual(get().xpByDay, { [today]: 15, [firstDay]: 15 })
+  assert.deepEqual(Object.keys(remote.state.lessons).sort(), ['u1-l1', 'u1-l2'])
+  assert.equal(remote.state.chestDay, firstDay)
+  assert.equal(get().gems, 340)
+  assert.equal(get().chestReceipt, 2)
+  await push()
+  assert.equal(get().gems, 340)
 })
 
 test('the companions have dialogue reactions and both rigged LODs', async () => {
