@@ -642,32 +642,43 @@ test('upgrading the same expired username account keeps its unsynced lessons', a
   assert.equal(uploads[0].lessons['u1-l1'].times, 1)
 })
 
-test('signing in merges guest lessons with the account backup', async (t) => {
+test('guest progress stays separate from an account backup and comes back on sign-out', async (t) => {
   get().reset()
   const key = 'moli-account-progress:guest-merge-account'
   const today = dayKey()
-  const yesterday = addDays(today, -1)
   get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  useApp.setState({ gems: 5, walletRev: 3 })
   localStorage.setItem(key, JSON.stringify({
-    name: 'Saved learner', xp: 15, xpByDay: { [yesterday]: 15 }, lastActiveDay: yesterday, streak: 1, bestStreak: 1,
-    lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() - 86_400_000 } },
+    name: 'Saved learner', xp: 30, xpByDay: { [today]: 30 }, lastActiveDay: today, streak: 1, bestStreak: 1,
+    gems: 50, walletRev: 1,
+    lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() } },
   }))
   t.after(() => {
     localStorage.removeItem('moli-session')
     localStorage.removeItem(key)
+    localStorage.removeItem('moli-guest-progress')
   })
   const uploads = []
   t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
     if (url.endsWith('/api/login')) return Response.json({ token: 'guest-merge-token', name: 'Saved learner', accountId: 'guest-merge-account' })
+    if (url.endsWith('/api/logout')) return new Response(null, { status: 204 })
     assert.ok(url.endsWith('/api/progress'))
     if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId: 'guest-merge-account' })
     uploads.push(JSON.parse(body).state)
     return Response.json({ updatedAt: 1 })
   })
   await signIn('login', 'learner@example.com', 'new-password')
-  assert.deepEqual(Object.keys(uploads[0].lessons).sort(), ['u1-l1', 'u1-l2'])
-  assert.deepEqual(uploads[0].xpByDay, { [today]: 15, [yesterday]: 15 })
+  assert.deepEqual(Object.keys(uploads[0].lessons), ['u1-l2'])
+  assert.deepEqual(uploads[0].xpByDay, { [today]: 30 })
+  assert.equal(uploads[0].gems, 50)
   assert.equal(get().name, 'Saved learner')
+  await signOut()
+  assert.equal(session(), null)
+  assert.equal(get().localAccountId, null)
+  assert.deepEqual(Object.keys(get().lessons), ['u1-l1'])
+  assert.deepEqual(get().xpByDay, { [today]: 15 })
+  assert.equal(get().gems, 5)
+  assert.equal(localStorage.getItem('moli-guest-progress'), null)
 })
 
 test('reauth uploads the study settings from the newer preference edit', async (t) => {

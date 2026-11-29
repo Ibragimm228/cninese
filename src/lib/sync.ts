@@ -8,6 +8,7 @@ import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVer
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 const KEY = 'moli-session'
 const STASH = 'moli-account-progress:'
+const GUEST_STASH = 'moli-guest-progress'
 const STALE = 'progress changed on another device'
 /** Fired on `window` when someone signs in or out. */
 export const SESSION_EVENT = 'moli-session'
@@ -295,20 +296,16 @@ function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
   const backup = ownStash ?? legacyStash
   if (currentOwner) {
     stashLocalProgress(currentOwner)
-    current.reset()
+  } else if (backup) {
+    localStorage.setItem(GUEST_STASH, JSON.stringify(snapshot()))
   }
+  if (currentOwner || backup) current.reset()
   if (backup) {
     if (!ownStash && verifiedLegacyOwner) {
       localStorage.setItem(STASH + accountId, backup)
       localStorage.removeItem(STASH + verifiedLegacyOwner)
     }
-    const recovered = JSON.parse(backup) as Partial<AppState>
-    applyUploadState({
-      ...recovered,
-      ...(currentOwner ? { words: migrateWords(recovered.words ?? {}) } : mergeProgress(current, recovered)),
-      ...readPreferences(recovered),
-      localAccountId: accountId,
-    })
+    restoreLocalProgress(backup, accountId)
   } else {
     applyUploadState({ localAccountId: accountId })
   }
@@ -317,6 +314,16 @@ function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
 
 function stashLocalProgress(accountId: string) {
   localStorage.setItem(STASH + accountId, JSON.stringify(snapshot()))
+}
+
+function restoreLocalProgress(backup: string, localAccountId: string | null) {
+  const recovered = JSON.parse(backup) as Partial<AppState>
+  applyUploadState({
+    ...recovered,
+    ...readPreferences(recovered),
+    words: migrateWords(recovered.words ?? {}),
+    localAccountId,
+  })
 }
 
 async function authenticate(path: string, credentials: Record<string, string>, existingAccount: boolean): Promise<Session> {
@@ -380,8 +387,14 @@ export async function signOut(allDevices = false): Promise<void> {
   accountPreferencesPending = false
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()
+  const guestBackup = localStorage.getItem(GUEST_STASH)
   reset()
-  useApp.setState({ theme })
+  if (guestBackup) {
+    restoreLocalProgress(guestBackup, null)
+    localStorage.removeItem(GUEST_STASH)
+  } else {
+    useApp.setState({ theme })
+  }
   window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
