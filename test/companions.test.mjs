@@ -443,9 +443,8 @@ test('sign-in cannot revive an expired streak and spend a freeze bought after ex
     xp: 30, xpByDay: { [lastDay]: 15, [earlierDay]: 15 },
     lastActiveDay: lastDay, streak: 2, bestStreak: 2,
   })
-  get().syncStreak()
-  assert.equal(get().streak, 0)
   assert.equal(get().buyFreeze(), true)
+  assert.equal(get().streak, 0)
   t.after(() => localStorage.removeItem('moli-session'))
   t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
     if (url.endsWith('/api/login')) return Response.json({ token: 'test-expired-streak', name: 'Test' })
@@ -459,6 +458,32 @@ test('sign-in cannot revive an expired streak and spend a freeze bought after ex
   await signIn('login', 'Test', 'example')
   get().syncStreak()
   assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak, get().freezes], [lastDay, 0, 2, 1])
+})
+
+test('sync preserves a pending streak for a pre-bought freeze and recovers a longer historical run', async (t) => {
+  get().reset()
+  assert.equal(get().buyFreeze(), true)
+  const today = dayKey()
+  const lastDay = addDays(today, -2)
+  const oldRun = [-10, -9, -8].map((days) => addDays(today, days))
+  useApp.setState({
+    xp: 45, xpByDay: { [lastDay]: 15, [oldRun[0]]: 15, [oldRun[2]]: 15 },
+    lastActiveDay: lastDay, streak: 1, bestStreak: 1,
+  })
+  t.after(() => localStorage.removeItem('moli-session'))
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-pending-freeze', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: {
+      xp: 15, xpByDay: { [oldRun[1]]: 15 }, lastActiveDay: oldRun[1], streak: 1, bestStreak: 1,
+    }, updatedAt: 1 })
+    const saved = JSON.parse(body).state
+    assert.deepEqual([saved.streak, saved.bestStreak, saved.freezes], [1, 3, 1])
+    return Response.json({ updatedAt: 2 })
+  })
+  await signIn('login', 'Test', 'example')
+  get().syncStreak()
+  assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak, get().freezes], [addDays(today, -1), 1, 3, 0])
 })
 
 test('the latest preference edit wins regardless of how many edits each device made', () => {

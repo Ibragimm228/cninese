@@ -52,11 +52,9 @@ function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | u
 const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
 
 function mergedStreak(lastActiveDay: string | null, xpByDay: AppState['xpByDay'], ...sources: Partial<Pick<AppState, 'lastActiveDay' | 'streak'>>[]) {
-  const today = dayKey()
-  if (lastActiveDay !== today && lastActiveDay !== addDays(today, -1)) return 0
   let streak = 0
   let studyDays = 0
-  for (let day = lastActiveDay; ; day = addDays(day, -1)) {
+  for (let day = lastActiveDay; day; day = addDays(day, -1)) {
     for (const source of sources) {
       if (source.lastActiveDay === day && source.streak) streak = Math.max(streak, studyDays + source.streak)
     }
@@ -66,13 +64,32 @@ function mergedStreak(lastActiveDay: string | null, xpByDay: AppState['xpByDay']
   return Math.max(streak, studyDays)
 }
 
+function longestStudyRun(xpByDay: AppState['xpByDay']): number {
+  let best = 0
+  let length = 0
+  let previous: string | undefined
+  for (const day of Object.keys(xpByDay).sort()) {
+    if (xpByDay[day] <= 0) continue
+    length = previous && addDays(previous, 1) === day ? length + 1 : 1
+    best = Math.max(best, length)
+    previous = day
+  }
+  return best
+}
+
 function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state']>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
-  const streak = mergedStreak(lastActiveDay, xpByDay, local, remote)
   const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
   const localWallet = readWallet(local)
   const remoteWallet = readWallet(remote)
+  const walletOrder = compareWallet(remoteWallet, localWallet)
+  const wallet = walletOrder > 0 ? remoteWallet : localWallet
+  const alreadyExpired = lastActiveDay && (
+    (walletOrder <= 0 && local.lastActiveDay === lastActiveDay && local.streak === 0) ||
+    (walletOrder >= 0 && remote.lastActiveDay === lastActiveDay && remote.streak === 0)
+  )
+  const streak = alreadyExpired ? 0 : mergedStreak(lastActiveDay, xpByDay, local, remote)
   const remotePrefs = readPreferences(remote)
   return {
     onboarded: local.onboarded || hasCompletedOnboarding(remote),
@@ -89,13 +106,13 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
     })),
     lastActiveDay,
     streak,
-    bestStreak: Math.max(streak, local.bestStreak, remote.bestStreak ?? 0),
+    bestStreak: Math.max(streak, longestStudyRun(xpByDay), local.bestStreak, remote.bestStreak ?? 0),
     stories: { ...remote.stories, ...local.stories },
     achievements: mergeRecords(local.achievements, remote.achievements, Math.min),
     stats: { ...local.stats, ...mergeRecords(local.stats, remote.stats, Math.max) },
     toneAccuracy: mergeRecords(local.toneAccuracy, remote.toneAccuracy, accuracy),
     characterAccuracy: mergeRecords(local.characterAccuracy, remote.characterAccuracy, accuracy),
-    ...(compareWallet(remoteWallet, localWallet) > 0 ? remoteWallet : localWallet),
+    ...wallet,
   }
 }
 
