@@ -66,9 +66,12 @@ fn is_word_progress(value: &Value) -> bool {
     let Some(state) = card["state"].as_u64().filter(|state| *state <= 3) else { return false; };
     let stability = card["stability"].as_f64();
     let difficulty = card["difficulty"].as_f64();
+    let recoverable_due = value.get("due").is_some_and(Value::is_null)
+        && value.get("interval").is_some_and(Value::is_null) && value.get("reps").is_some_and(Value::is_null);
     non_negative(value, &["lastSeen", "correct", "wrong", "lapses"])
         && non_negative(card, &["elapsed_days", "learning_steps", "reps", "lapses"])
-        && legacy_schedule_number(&value["due"]) && legacy_schedule_number(&card["scheduled_days"])
+        && (legacy_schedule_number(&value["due"]) || recoverable_due)
+        && legacy_schedule_number(&card["scheduled_days"])
         && if state == 0 {
             stability == Some(0.0) && difficulty == Some(0.0)
         } else {
@@ -221,6 +224,19 @@ mod tests {
         });
         assert!(check(&s, &week()).is_ok());
         s["words"]["w-legacy"]["due"] = json!(0.5);
+        assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
+    }
+
+    #[test]
+    fn accepts_a_null_due_written_by_an_old_app_for_recovery_on_download() {
+        let mut s = good();
+        s["words"]["w-legacy"] = json!({
+            "fsrs": {"stability": 3.0, "difficulty": 4.0, "elapsed_days": 0, "scheduled_days": 3, "learning_steps": 0, "reps": 2, "lapses": 0, "state": 2},
+            "due": null, "lastSeen": 1795490000000i64, "correct": 3, "wrong": 0, "lapses": 0,
+            "reps": null, "interval": null, "ease": null,
+        });
+        assert!(check(&s, &week()).is_ok());
+        s["words"]["w-legacy"]["interval"] = json!(1);
         assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
     }
 

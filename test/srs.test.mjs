@@ -25,11 +25,12 @@ test('rehydrates SM-2 cards without moving their due date or losing their statis
   localStorage.setItem('moli-progress', JSON.stringify({ version: 1, state: { words: { old, lapsed, fresh }, xp: 25 } }))
   await useApp.persist.rehydrate()
   const state = useApp.getState()
-  const { fsrs: memory, ...counts } = state.words.old
+  const { fsrs: memory, reps: legacyReps, interval: legacyInterval, ease: legacyEase, ...counts } = state.words.old
   const { due, lastSeen, correct, wrong, lapses } = old
   assert.deepEqual(counts, { due, lastSeen, correct, wrong, lapses })
   assert.equal(memory.state, State.Review)
   assert.equal(memory.stability, 8)
+  assert.ok(legacyReps >= 2 && legacyInterval > 0 && Number.isFinite(legacyEase))
   assert.equal(state.words.lapsed.fsrs.state, State.Relearning)
   assert.equal(state.words.fresh.fsrs.state, State.New)
   assert.equal(state.xp, 25)
@@ -67,6 +68,25 @@ test('uses the official default FSRS intervals for Again, Good, and clean Easy o
   assert.equal(easy.correct, 3)
   assert.ok(easy.due > review(mature, true, mature.due).due)
   assert.equal(baseRecall(newProgress(now), now), 0)
+})
+
+test('new, reviewed and migrated cards still permit a finite due date in an old SM-2 client', () => {
+  const legacyNext = (card) => {
+    const reps = card.reps + 1
+    const interval = reps === 1 ? 1 : reps === 2 ? 3 : Math.round(card.interval * card.ease)
+    const due = now + interval * day
+    return JSON.parse(JSON.stringify({ ...card, reps, interval, due }))
+  }
+  const learning = review(undefined, true, now)
+  const mature = review(learning, true, learning.due)
+  const { reps, ease, interval, ...transitional } = mature
+  assert.equal(legacyNext(transitional).due, null)
+  const migrated = migrateWords({ broken: legacyNext(transitional) }).broken
+  for (const card of [newProgress(now), learning, mature, migrated]) {
+    const fromOldBuild = legacyNext(card)
+    assert.ok(fromOldBuild.due > now)
+    assert.equal(fromOldBuild.fsrs.stability, card.fsrs.stability)
+  }
 })
 
 test('drift predicts before observing the label, shares state across words, and resets the following day', () => {

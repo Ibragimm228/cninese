@@ -7,16 +7,20 @@ const ALPHA = 0.08
 const GAIN = 4
 export const recallTarget = default_request_retention
 
-export type WordProgress = {
-  fsrs: Omit<Card, 'due' | 'last_review'>
+type LegacyProgress = {
   due: number
   lapses: number
   correct: number
   wrong: number
   lastSeen: number
+  reps: number
+  ease: number
+  interval: number
 }
 
-type LegacyProgress = Omit<WordProgress, 'fsrs'> & { reps: number; ease: number; interval: number }
+type Memory = Omit<Card, 'due' | 'last_review'>
+type TransitionalProgress = Omit<LegacyProgress, 'reps' | 'ease' | 'interval'> & { fsrs: Memory }
+export type WordProgress = LegacyProgress & { fsrs: Memory }
 export type ReviewDrift = { s: number; at: number }
 export type Answer = boolean | 'easy'
 
@@ -24,15 +28,24 @@ function cardInput(p: WordProgress): CardInput {
   return { ...p.fsrs, due: p.due, last_review: p.fsrs.state === State.New ? undefined : p.lastSeen }
 }
 
+function legacySchedule(memory: Memory) {
+  const mature = memory.state === State.Review
+  return {
+    reps: mature ? Math.max(2, memory.reps) : Number(memory.state === State.Learning && memory.learning_steps > 0),
+    interval: mature ? Math.max(1, memory.scheduled_days) : 0,
+    ease: memory.state === State.New ? 2.5 : Math.max(1.3, Math.min(3, 2.5 + (5 - memory.difficulty) / 4)),
+  }
+}
+
 function saveCard({ due, last_review, ...memory }: Card) {
-  return { fsrs: memory, due: due.getTime(), lastSeen: last_review?.getTime() ?? 0 }
+  return { fsrs: memory, ...legacySchedule(memory), due: due.getTime(), lastSeen: last_review?.getTime() ?? 0 }
 }
 
 export function newProgress(now = Date.now()): WordProgress {
   return { ...saveCard(createEmptyCard(now)), lapses: 0, correct: 0, wrong: 0 }
 }
 
-export function migrateWords(words: Record<string, WordProgress | LegacyProgress>) {
+export function migrateWords(words: Record<string, TransitionalProgress | LegacyProgress>): Record<string, WordProgress> {
   const now = Date.now()
   return Object.fromEntries(Object.entries(words).map(([id, word]) => {
     const rawDue = Number.isFinite(word.due) ? word.due : now
@@ -40,11 +53,12 @@ export function migrateWords(words: Record<string, WordProgress | LegacyProgress
     const due = Math.min(rawDue, (lastSeen || now) + default_maximum_interval * DAY)
     if ('fsrs' in word) {
       const { stability, scheduled_days } = word.fsrs
-      return [id, { ...word, due, fsrs: {
+      const memory = {
         ...word.fsrs,
         stability: Math.min(stability, S_MAX),
         scheduled_days: Math.min(scheduled_days, default_maximum_interval),
-      } }]
+      }
+      return [id, { ...word, ...legacySchedule(memory), due, fsrs: memory }]
     }
     const { interval = 0, ease = 2.5, reps = 0 } = word
     const memory = newProgress(lastSeen).fsrs
@@ -57,7 +71,7 @@ export function migrateWords(words: Record<string, WordProgress | LegacyProgress
       memory.scheduled_days = Math.min(default_maximum_interval, Math.max(0, Math.round(interval)))
       memory.difficulty = Math.min(10, Math.max(1, 5 + (2.5 - ease) * 4))
     }
-    return [id, { fsrs: memory, due, lastSeen, correct, wrong, lapses }]
+    return [id, { fsrs: memory, ...legacySchedule(memory), due, lastSeen, correct, wrong, lapses }]
   }))
 }
 
