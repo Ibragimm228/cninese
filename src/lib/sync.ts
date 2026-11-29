@@ -1,7 +1,8 @@
 import { companionFor } from '../data/companions'
 import type { HskLevel } from '../data/types'
 import { dayKey } from './date'
-import { useApp } from './store'
+import { migrateWords } from './srs'
+import { useApp, type AppState } from './store'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 const KEY = 'moli-session'
@@ -80,12 +81,14 @@ export async function pull(): Promise<void> {
 
 async function download(fromUpload: boolean): Promise<void> {
   if (!API || !session()) return
-  const { state, updatedAt } = await call<{ state: (Record<string, unknown> & { xp?: number }) | null; updatedAt: number }>('/api/progress')
+  const { state, updatedAt } = await call<{ state: Partial<AppState> | null; updatedAt: number }>('/api/progress')
   localStorage.setItem(BASE, String(updatedAt))
   const current = useApp.getState()
   if (state && (state.xp ?? 0) >= current.xp) {
     useApp.setState({
       ...state,
+      words: state.words ? migrateWords(state.words) : current.words,
+      reviewDrift: state.reviewDrift ?? null,
       chestReceipt: typeof state.chestReceipt === 'number' ? state.chestReceipt : null,
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,

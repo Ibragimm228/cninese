@@ -4,7 +4,7 @@ import { achievements } from '../data/achievements'
 import { companionFor, type CompanionId } from '../data/companions'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
-import { newProgress, review, type WordProgress } from './srs'
+import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
 import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
 
@@ -53,6 +53,7 @@ export type AppState = {
   chestReceipt: number | null
   localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
+  reviewDrift: ReviewDrift | null
   achievements: Record<string, number>
   settings: Settings
   stats: Stats
@@ -84,7 +85,7 @@ type Actions = {
   setCompanion: (id: CompanionId) => void
   setTheme: (theme: ThemeId) => void
   setSettings: (s: Partial<Settings>) => void
-  recordWord: (wordId: string, ok: boolean) => void
+  recordWord: (wordId: string, answer: Answer) => void
   recordTone: (tone: number, ok: boolean) => void
   recordCharacter: (hanzi: string, ok: boolean) => void
   addReviewWord: (wordId: string) => void
@@ -122,6 +123,7 @@ const initial: AppState = {
   chestReceipt: null,
   localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
+  reviewDrift: null,
   achievements: {},
   toneAccuracy: {},
   characterAccuracy: {},
@@ -153,15 +155,21 @@ export const useApp = create<AppState & Actions>()(
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       addReviewWord: (wordId) =>
         set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
-      recordWord: (wordId, ok) =>
-        set((st) => ({
-          words: { ...st.words, [wordId]: review(st.words[wordId], ok) },
-          stats: {
-            ...st.stats,
-            totalAnswers: st.stats.totalAnswers + 1,
-            totalCorrect: st.stats.totalCorrect + (ok ? 1 : 0),
-          },
-        })),
+      recordWord: (wordId, answer) =>
+        set((st) => {
+          const word = st.words[wordId]
+          const now = Math.max(Date.now(), word?.lastSeen ?? 0, st.reviewDrift?.at ?? 0)
+          const predicted = baseRecall(word, now)
+          return {
+            words: { ...st.words, [wordId]: review(word, answer, now) },
+            reviewDrift: updateDrift(st.reviewDrift, predicted, !!answer, now),
+            stats: {
+              ...st.stats,
+              totalAnswers: st.stats.totalAnswers + 1,
+              totalCorrect: st.stats.totalCorrect + Number(!!answer),
+            },
+          }
+        }),
       recordTone: (tone, ok) => set((st) => ({
         toneAccuracy: tally(st.toneAccuracy, String(tone), ok),
         stats: { ...st.stats, tonesCorrect: st.stats.tonesCorrect + Number(ok) },
@@ -270,7 +278,11 @@ export const useApp = create<AppState & Actions>()(
     }),
     {
       name: 'moli-progress',
-      version: 1,
+      version: 2,
+      migrate: (persisted) => {
+        const saved = persisted as Partial<AppState> | undefined
+        return { ...saved, words: migrateWords(saved?.words ?? {}) }
+      },
       merge: (persisted, current) => {
         const saved = persisted as Partial<AppState> | undefined
         return { ...current, ...saved, companionId: companionFor(saved?.companionId ?? current.companionId).id }

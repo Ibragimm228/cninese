@@ -24,7 +24,7 @@ export default function Practice() {
   const forecast = reviewForecast(s)
   const modes = [
     { id: 'review', title: 'Умное повторение', desc: due.length ? `${due.length} слов` : 'Всё повторено', hanzi: '复', color: '#22a06b', shadow: '#17784f', big: true },
-    { id: 'mistakes', title: 'Работа над ошибками', desc: weak.length ? `${weak.length} слов` : 'Ошибок нет', hanzi: '错', color: '#e5484d', shadow: '#b3282d', disabled: !weak.length },
+    { id: 'mistakes', title: 'Сложные слова', desc: weak.length ? `${weak.length} слов` : 'Пока нет сложных слов', hanzi: '错', color: '#e5484d', shadow: '#b3282d', disabled: !weak.length },
     { id: 'listening', title: 'Аудирование', desc: voice ? 'На слух' : 'Нет китайского голоса', hanzi: '听', color: '#3d7bf7', shadow: '#2557c2', disabled: !voice },
     { id: 'speaking', title: 'Говорение', desc: mic ? 'Вслух в микрофон' : 'Нужен Chrome', hanzi: '说', color: '#f08a00', shadow: '#b86400', disabled: !mic },
     { id: 'writing', title: 'Каллиграфия', desc: 'По чертам', hanzi: '写', color: '#e63b2e', shadow: '#b82a20' },
@@ -78,7 +78,7 @@ export default function Practice() {
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {learned.map((w) => {
-              const st = strength(s.words[w.id])
+              const st = strength(s.words[w.id], s.reviewDrift)
               return (
                 <div key={w.id} className="row-card flex items-center gap-3 rounded-2xl border-2 border-paper-3 bg-card px-4 py-3">
                   <span className="w-14 font-hanzi text-2xl font-semibold">{w.hanzi}</span>

@@ -76,7 +76,7 @@ export default function Stats() {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-ink-soft">Здесь появятся слова, в которых ты ошибался.</p>}
+          ) : <p className="text-ink-soft">Здесь появятся слова, которые труднее вспомнить.</p>}
         </section>
       </div>
     </div>

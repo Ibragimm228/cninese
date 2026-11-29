@@ -86,12 +86,16 @@ test('a synced removed companion falls back to the default without losing server
   t.after(() => localStorage.removeItem('moli-session'))
   t.mock.method(globalThis, 'fetch', async (url) => {
     assert.equal(url, 'https://example.test/api/progress')
-    return Response.json({ state: { companionId: 'vazira', xp: 45, streak: 3 }, updatedAt: 1 })
+    return Response.json({ state: { companionId: 'vazira', xp: 45, streak: 3, words: {
+      'w-g0w': { reps: 2, ease: 2.6, interval: 3, due: 1795942800000, lastSeen: 1795683600000, correct: 3, wrong: 1, lapses: 1 },
+    } }, updatedAt: 1 })
   })
   await pull()
   assert.equal(get().companionId, companions[0].id)
   assert.equal(get().xp, 45)
   assert.equal(get().streak, 3)
+  assert.equal(get().words['w-g0w'].fsrs.stability, 3)
+  assert.equal(get().words['w-g0w'].due, 1795942800000)
 })
 
 test('the companions have dialogue reactions and both rigged LODs', async () => {

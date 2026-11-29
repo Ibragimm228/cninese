@@ -1,7 +1,14 @@
+import { createEmptyCard, default_request_retention, default_w, forgetting_curve, fsrs, Rating, State, type Card, type CardInput, type Grade } from 'ts-fsrs'
+import { dayKey } from './date'
+
+const scheduler = fsrs()
+const DAY = 86_400_000
+const ALPHA = 0.08
+const GAIN = 4
+export const recallTarget = default_request_retention
+
 export type WordProgress = {
-  reps: number
-  ease: number
-  interval: number
+  fsrs: Omit<Card, 'due' | 'last_review'>
   due: number
   lapses: number
   correct: number
@@ -9,43 +16,75 @@ export type WordProgress = {
   lastSeen: number
 }
 
-const DAY = 24 * 60 * 60 * 1000
+type LegacyProgress = Omit<WordProgress, 'fsrs'> & { reps: number; ease: number; interval: number }
+export type ReviewDrift = { s: number; at: number }
+export type Answer = boolean | 'easy'
 
-export function newProgress(): WordProgress {
-  return { reps: 0, ease: 2.5, interval: 0, due: Date.now(), lapses: 0, correct: 0, wrong: 0, lastSeen: Date.now() }
+function cardInput(p: WordProgress): CardInput {
+  return { ...p.fsrs, due: p.due, last_review: p.fsrs.state === State.New ? undefined : p.lastSeen }
 }
 
-export function review(p: WordProgress | undefined, ok: boolean): WordProgress {
-  const cur = p ?? newProgress()
+function saveCard({ due, last_review, ...memory }: Card) {
+  return { fsrs: memory, due: due.getTime(), lastSeen: last_review?.getTime() ?? 0 }
+}
+
+export function newProgress(now = Date.now()): WordProgress {
+  return { ...saveCard(createEmptyCard(now)), lapses: 0, correct: 0, wrong: 0 }
+}
+
+export function migrateWords(words: Record<string, WordProgress | LegacyProgress>) {
   const now = Date.now()
-  if (!ok) {
-    return {
-      ...cur,
-      reps: 0,
-      interval: 0,
-      ease: Math.max(1.3, cur.ease - 0.2),
-      due: now + 10 * 60 * 1000,
-      lapses: cur.lapses + 1,
-      wrong: cur.wrong + 1,
-      lastSeen: now,
+  return Object.fromEntries(Object.entries(words).map(([id, word]) => {
+    if ('fsrs' in word) return [id, word]
+    const { due = now, lastSeen = Math.min(now, due), correct = 0, wrong = 0, lapses = 0, interval = 0, ease = 2.5, reps = 0 } = word
+    const memory = newProgress(lastSeen).fsrs
+    if (correct + wrong > 0) {
+      memory.state = reps > 0 ? State.Review : correct ? State.Relearning : State.Learning
+      memory.reps = correct + wrong
+      memory.lapses = correct ? Math.min(lapses, wrong) : 0
+      // FSRS stability is the number of days until retention falls to 90%.
+      memory.stability = reps > 0 ? Math.max(1, interval) : default_w[Rating.Again - 1]
+      memory.scheduled_days = Math.max(0, Math.round(interval))
+      memory.difficulty = Math.min(10, Math.max(1, 5 + (2.5 - ease) * 4))
     }
-  }
-  const reps = cur.reps + 1
-  const interval = reps === 1 ? 1 : reps === 2 ? 3 : Math.round(cur.interval * cur.ease)
+    return [id, { fsrs: memory, due, lastSeen, correct, wrong, lapses }]
+  }))
+}
+
+export function review(p: WordProgress | undefined, answer: Answer, now = Date.now()): WordProgress {
+  const current = p ?? newProgress(now)
+  const grade: Grade = !answer ? Rating.Again : answer === 'easy' && current.fsrs.state === State.Review ? Rating.Easy : Rating.Good
+  const { card } = scheduler.next(cardInput(current), now, grade)
   return {
-    ...cur,
-    reps,
-    interval,
-    ease: Math.min(3, cur.ease + 0.05),
-    due: now + interval * DAY,
-    correct: cur.correct + 1,
-    lastSeen: now,
+    ...saveCard(card),
+    correct: current.correct + Number(!!answer),
+    wrong: current.wrong + Number(!answer),
+    lapses: current.lapses + Number(!answer),
   }
 }
 
-export function strength(p: WordProgress | undefined): number {
-  if (!p) return 0
-  const overdue = Math.max(0, Date.now() - p.due) / DAY
-  const base = Math.min(1, (p.reps + 1) / 5)
-  return Math.max(0.15, base - overdue * 0.1)
+export function baseRecall(p: WordProgress | undefined, now = Date.now()): number {
+  if (!p?.fsrs || p.fsrs.state === State.New) return 0
+  return forgetting_curve(default_w, Math.max(0, now - p.lastSeen) / DAY, p.fsrs.stability)
+}
+
+export function driftAt(drift: ReviewDrift | null | undefined, now: number): number {
+  return drift && drift.at <= now && dayKey(new Date(drift.at)) === dayKey(new Date(now)) ? drift.s : 0
+}
+
+export function strength(p: WordProgress | undefined, drift?: ReviewDrift | null, now = Date.now()): number {
+  if (!p?.fsrs || p.fsrs.state === State.New) return 0
+  const raw = baseRecall(p, now)
+  const bounded = Math.max(1e-6, Math.min(1 - 1e-6, raw))
+  const s = driftAt(drift, now)
+  return s ? 1 / (1 + Math.exp(-(Math.log(bounded / (1 - bounded)) + GAIN * s))) : raw
+}
+
+export function updateDrift(drift: ReviewDrift | null, predicted: number, correct: boolean, now: number): ReviewDrift {
+  return { s: (1 - ALPHA) * driftAt(drift, now) + ALPHA * (Number(correct) - predicted), at: now }
+}
+
+export function priorityChange(drift?: ReviewDrift | null, now = Date.now()) {
+  const s = driftAt(drift, now)
+  return s <= -0.12 ? 1 : s >= 0.12 ? -1 : 0
 }

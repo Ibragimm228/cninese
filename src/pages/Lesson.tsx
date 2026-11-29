@@ -11,7 +11,7 @@ import { achievements } from '../data/achievements'
 import { advancedLevelFromId, getLesson, getUnit } from '../data/course'
 import { exerciseWordIds, generateLesson, generatePractice, wordDrill, type Exercise, type PracticeMode } from '../lib/exercises'
 import { toneOf } from '../lib/pinyin'
-import { dueWords, isUnlocked, learnedWords, weakWords } from '../lib/progress'
+import { isUnlocked, learnedWords, weakWords } from '../lib/progress'
 import { sfx } from '../lib/sounds'
 import { hasChineseVoice } from '../lib/speech'
 import { MAX_HEARTS, REFILL_COST, useApp, type CompletionOutcome } from '../lib/store'
@@ -32,7 +32,7 @@ function CourseLesson({ id }: { id: string }) {
   useCourseLevel(level ?? 1)
   const lesson = getLesson(id)
   const lessons = useApp((s) => s.lessons)
-  const exercises = useMemo(() => (lesson ? generateLesson(lesson, { voice: hasChineseVoice() }) : []), [lesson])
+  const exercises = useMemo(() => (lesson ? generateLesson(lesson, { voice: hasChineseVoice(), progress: useApp.getState() }) : []), [lesson])
   const [repeat] = useState(() => !!lesson && !!useApp.getState().lessons[lesson.id])
   const exitTo = level ? `/learn?hsk=${level}` : '/learn'
   if (!lesson || !isUnlocked({ lessons }, lesson.id)) return <Navigate to={exitTo} replace />
@@ -54,18 +54,16 @@ export function PracticeRoute() {
   const [params] = useSearchParams()
   const wordId = mode === 'mistakes' ? params.get('word') : null
   const words = useApp((s) => s.words)
-  const state = { words }
-  useSavedCourse(state)
+  useSavedCourse({ words })
   const exercises = useMemo(() => {
     const m = mode as PracticeMode
-    const pool = m === 'mistakes' ? weakWords(state) : m === 'review' ? [...dueWords(state), ...learnedWords(state)] : learnedWords(state)
-    const uniq = [...new Map(pool.map((w) => [w.id, w])).values()]
+    const state = useApp.getState()
+    const pool = m === 'mistakes' ? weakWords(state) : learnedWords(state)
     if (wordId) {
-      const word = uniq.find((item) => item.id === wordId)
+      const word = pool.find((item) => item.id === wordId)
       return word ? wordDrill(word) : []
     }
-    return generatePractice(m, uniq, { voice: hasChineseVoice() })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return generatePractice(m, pool, { voice: hasChineseVoice(), progress: state })
   }, [mode, wordId])
   if (!exercises.length && wordId) return <Navigate to="/stats" replace />
   return <LessonPlayer key={wordId ?? mode} exercises={exercises} xp={wordId ? 5 : 10} practice accent="#8b5cf6" exitTo={wordId ? '/stats' : '/practice'} />
@@ -89,7 +87,7 @@ function LessonPlayer({
   exitTo: string
 }) {
   const navigate = useNavigate()
-  const { hearts, loseHeart, recordWord, completeLesson, refillHearts, gems, theme } = useApp()
+  const { hearts, loseHeart, addReviewWord, recordWord, completeLesson, refillHearts, gems, theme } = useApp()
   const reduceMotion = useReducedMotion()
   const panel = themedMotion(theme, reduceMotion)
   const [queue, setQueue] = useState(exercises)
@@ -147,7 +145,7 @@ function LessonPlayer({
     const pending_ = override ?? pending
     if (!pending_ || !ex) return
     if (ex.type === 'intro') {
-      recordWord(ex.word.id, true)
+      addReviewWord(ex.word.id)
       next()
       return
     }
@@ -171,7 +169,7 @@ function LessonPlayer({
         setShowCombo(true)
         setTimeout(() => setShowCombo(false), 1400)
       }
-      ids.forEach((id) => recordWord(id, true))
+      ids.forEach((id) => recordWord(id, pending_.easy ? 'easy' : true))
     } else {
       sfx.wrong()
       setCombo(0)
@@ -179,7 +177,7 @@ function LessonPlayer({
       ids.forEach((id) => recordWord(id, false))
       setQueue((q) => [...q, { ...ex, key: `${ex.key}-retry${q.length}` }])
     }
-  }, [pending, ex, next, combo, practice, loseHeart, recordWord])
+  }, [pending, ex, next, combo, practice, addReviewWord, loseHeart, recordWord])
 
   useLayoutEffect(() => {
     if (checked && !outOfHearts && !confirmExit) primaryAction.current?.focus()

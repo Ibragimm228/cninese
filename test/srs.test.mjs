@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { createEmptyCard, fsrs, Rating, State } from 'ts-fsrs'
+import { createServer } from 'vite'
+
+const storage = new Map()
+const localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
+Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } })
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: localStorage })
+const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false }, appType: 'custom' })
+after(() => vite.close())
+const { baseRecall, driftAt, newProgress, review, strength, updateDrift } = await vite.ssrLoadModule('/src/lib/srs.ts')
+const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
+const { generatePractice } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { dueWords, weakWords, reviewForecast } = await vite.ssrLoadModule('/src/lib/progress.ts')
+const { allWords } = await vite.ssrLoadModule('/src/data/curriculum.ts')
+const now = new Date(2026, 10, 29, 12).getTime()
+const day = 86_400_000
+const scheduler = fsrs()
+
+test('rehydrates SM-2 cards without moving their due date or losing their statistics', async () => {
+  const old = { reps: 3, interval: 8, ease: 2.6, due: now + day, lastSeen: now - 7 * day, correct: 8, wrong: 2, lapses: 2 }
+  const lapsed = { ...old, due: now - 1, reps: 0, interval: 0 }
+  const fresh = { ...old, correct: 0, wrong: 0, lapses: 0, reps: 0, interval: 0 }
+  localStorage.setItem('moli-progress', JSON.stringify({ version: 1, state: { words: { old, lapsed, fresh }, xp: 25 } }))
+  await useApp.persist.rehydrate()
+  const state = useApp.getState()
+  const { fsrs: memory, ...counts } = state.words.old
+  const { due, lastSeen, correct, wrong, lapses } = old
+  assert.deepEqual(counts, { due, lastSeen, correct, wrong, lapses })
+  assert.equal(memory.state, State.Review)
+  assert.equal(memory.stability, 8)
+  assert.equal(state.words.lapsed.fsrs.state, State.Relearning)
+  assert.equal(state.words.fresh.fsrs.state, State.New)
+  assert.equal(state.xp, 25)
+  assert.equal(JSON.parse(localStorage.getItem('moli-progress')).version, 2)
+})
+
+test('uses the official default FSRS intervals for Again, Good, and clean Easy on mature cards', () => {
+  const empty = createEmptyCard(now)
+  assert.equal(review(undefined, false, now).due, +scheduler.next(empty, now, Rating.Again).card.due)
+  const first = review(undefined, true, now)
+  const officialFirst = scheduler.next(empty, now, Rating.Good).card
+  assert.equal(first.due, +officialFirst.due)
+  assert.equal(review(undefined, 'easy', now).due, first.due)
+  const mature = review(first, true, first.due)
+  const officialMature = scheduler.next(officialFirst, first.due, Rating.Good).card
+  assert.equal(mature.fsrs.state, State.Review)
+  const easy = review(mature, 'easy', mature.due)
+  assert.equal(easy.due, +scheduler.next(officialMature, mature.due, Rating.Easy).card.due)
+  assert.equal(easy.correct, 3)
+  assert.ok(easy.due > review(mature, true, mature.due).due)
+  assert.equal(baseRecall(newProgress(now), now), 0)
+})
+
+test('drift predicts before observing the label, shares state across words, and resets the following day', () => {
+  const card = review(undefined, true, now - day)
+  const p = baseRecall(card, now)
+  const prefix = updateDrift(null, .8, false, now - 60_000)
+  assert.ok(Math.abs(prefix.s + .064) < 1e-12)
+  assert.ok(strength(card, prefix, now) < p)
+  const run = (labels) => {
+    let drift = prefix
+    return labels.map((label, i) => {
+      const t = now + i
+      const prediction = strength(card, drift, t)
+      drift = updateDrift(drift, baseRecall(card, t), label, t)
+      return prediction
+    })
+  }
+  assert.deepEqual(run([true, false, true]).slice(0, 2), run([true, true, false]).slice(0, 2))
+  assert.notEqual(run([true, false, true])[2], run([true, true, false])[2])
+  assert.equal(driftAt({ s: .2, at: now + 1 }, now), 0)
+  assert.equal(driftAt(prefix, now + day), 0)
+
+  useApp.getState().reset()
+  useApp.getState().recordWord('first', true)
+  useApp.getState().recordWord('second', true)
+  const persisted = JSON.parse(localStorage.getItem('moli-progress')).state.reviewDrift
+  assert.ok(Math.abs(persisted.s - .1536) < 1e-12)
+})
+
+test('practice chooses more urgent cards when drift is negative; the forecast only follows FSRS due dates', () => {
+  const words = allWords.slice(0, 20)
+  const card = review(undefined, true, now - day)
+  const time = Date.now()
+  const recent = { ...card, lastSeen: time, due: time + day }
+  const urgent = { ...card, lastSeen: time - day, due: time - 1 }
+  const progress = { words: Object.fromEntries(words.map(({ id }, i) => [id, i < 10 ? urgent : recent])) }
+  const tired = { ...progress, reviewDrift: { at: time, s: -.2 } }
+  const strong = { ...progress, reviewDrift: { at: time, s: .2 } }
+  const prompts = (state) => generatePractice('review', words, { voice: false, progress: state })
+    .filter((ex) => ex.type === 'choice' && state.words[ex.word.id].due < time).length
+  assert.equal(prompts(tired), 9)
+  assert.equal(prompts(strong), 3)
+  assert.equal(dueWords(tired, time).length, 10)
+  assert.equal(weakWords(tired, time).length, 10)
+  assert.deepEqual(reviewForecast(tired, time), { now: 10, tomorrow: 10, week: 0 })
+  assert.deepEqual(reviewForecast(tired, time), reviewForecast(strong, time))
+})
