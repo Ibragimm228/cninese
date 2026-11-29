@@ -27,6 +27,14 @@ export function session(): Session | null {
   }
 }
 
+function legacyOwner(name: string) {
+  return `legacy:${name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`
+}
+
+function sessionOwner(s: Session) {
+  return s.accountId ?? (s.name ? legacyOwner(s.name) : 'legacy')
+}
+
 async function call<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
   const s = authenticated ? session() : null
   const res = await fetch(`${API}${path}`, {
@@ -38,7 +46,7 @@ async function call<T>(path: string, init: RequestInit = {}, authenticated = tru
     owner = undefined
     syncBase = 0
     accountPreferencesPending = false
-    if (!useApp.getState().localAccountId) applyUploadState({ localAccountId: s.accountId ?? 'legacy' })
+    if (!useApp.getState().localAccountId) applyUploadState({ localAccountId: sessionOwner(s) })
     setUploadFailed(false)
     window.dispatchEvent(new Event(SESSION_EVENT))
   }
@@ -231,7 +239,7 @@ export async function pull(): Promise<void> {
   const { state, updatedAt, accountId } = await call<SavedProgress>('/api/progress')
   if (session()?.token !== s.token) return
   if (accountId) {
-    bindLocalProgress(accountId, !s.accountId)
+    bindLocalProgress(accountId, !s.accountId ? sessionOwner(s) : undefined)
     if (!s.accountId) localStorage.setItem(KEY, JSON.stringify({ ...s, accountId }))
   }
   const current = useApp.getState()
@@ -262,9 +270,9 @@ export async function pull(): Promise<void> {
   }
 }
 
-function bindLocalProgress(accountId: string, legacySession = false) {
+function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
   const current = useApp.getState()
-  if (current.localAccountId && current.localAccountId !== accountId && !(legacySession && current.localAccountId === 'legacy')) {
+  if (current.localAccountId && current.localAccountId !== accountId && current.localAccountId !== verifiedLegacyOwner) {
     current.reset()
   }
   if (useApp.getState().localAccountId !== accountId) applyUploadState({ localAccountId: accountId })
@@ -273,8 +281,8 @@ function bindLocalProgress(accountId: string, legacySession = false) {
 async function authenticate(path: string, credentials: Record<string, string>, existingAccount: boolean): Promise<Session> {
   const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
   const previous = session()
-  if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: previous.accountId ?? 'legacy' })
-  if (s.accountId) bindLocalProgress(s.accountId)
+  if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: sessionOwner(previous) })
+  if (s.accountId) bindLocalProgress(s.accountId, path === '/api/upgrade-legacy' ? legacyOwner(s.name) : undefined)
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0

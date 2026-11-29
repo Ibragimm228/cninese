@@ -607,6 +607,29 @@ test('legacy usernames accept 24 Unicode code points without splitting astral ch
   assert.equal(clipLegacyName(name + '𠮷'), name)
 })
 
+test('upgrading the same expired username account keeps its unsynced lessons', async (t) => {
+  get().reset()
+  const token = 'expired-legacy-token'
+  localStorage.setItem('moli-session', JSON.stringify({ token, name: 'Learner' }))
+  t.after(() => localStorage.removeItem('moli-session'))
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, headers, body } = {}) => {
+    const path = new URL(url).pathname
+    if (path === '/api/upgrade-legacy') return Response.json({ token: 'upgraded', name: 'LEARNER', accountId: '7' })
+    assert.equal(path, '/api/progress')
+    if (headers.Authorization === `Bearer ${token}`) return Response.json({ error: 'session expired' }, { status: 401 })
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId: '7' })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 1 })
+  })
+  await assert.rejects(pull(), /session expired/)
+  assert.equal(get().localAccountId, 'legacy:learner')
+  await upgradeLegacyAccount('learner', 'oldpwd', 'learner@example.com', 'new-password')
+  assert.equal(get().localAccountId, '7')
+  assert.equal(uploads[0].lessons['u1-l1'].times, 1)
+})
+
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
   get().reset()
   t.after(() => {
