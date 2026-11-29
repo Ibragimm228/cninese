@@ -7,10 +7,19 @@ const WINDOW_MS: i64 = 15 * 60 * 1000;
 type Key = (String, String);
 
 #[derive(Clone)]
-pub struct TrustedProxies(pub Vec<IpAddr>);
+pub struct TrustedProxies(pub Vec<IpAddr>, pub Option<String>);
 
 impl TrustedProxies {
-    pub fn client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
+    pub async fn resolve_client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
+        let Some(hostname) = &self.1 else { return self.client_ip(peer, headers) };
+        let mut trusted = self.0.clone();
+        if let Ok(addresses) = tokio::net::lookup_host((hostname.as_str(), 80)).await {
+            trusted.extend(addresses.map(|address| address.ip().to_canonical()));
+        }
+        Self(trusted, None).client_ip(peer, headers)
+    }
+
+    fn client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
         let peer = peer.to_canonical();
         if !self.0.contains(&peer) {
             return Ok(peer);
@@ -42,6 +51,14 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
 }
 
 pub fn reserve(db: &Connection, key: &Key, now: i64) -> Result<(), ApiError> {
+    record(db, key, now, 5, Some(30), "too many login attempts; try again later")
+}
+
+pub fn reserve_operation(db: &Connection, ip: String, scope: &'static str, now: i64) -> Result<(), ApiError> {
+    record(db, &(ip, format!(":{scope}")), now, 5, None, "too many requests; try again later")
+}
+
+fn record(db: &Connection, key: &Key, now: i64, limit: i64, ip_limit: Option<i64>, message: &str) -> Result<(), ApiError> {
     // Reserve before verifying so concurrent requests cannot bypass the limit.
     let tx = db.unchecked_transaction()?;
     tx.execute("DELETE FROM login_attempts WHERE attempted_at <= ?1", [now - WINDOW_MS])?;
@@ -50,9 +67,12 @@ pub fn reserve(db: &Connection, key: &Key, now: i64) -> Result<(), ApiError> {
         params![key.0, key.1],
         |row| row.get(0),
     )?;
-    if count >= 5 {
+    let ip_count: i64 = if ip_limit.is_some() {
+        tx.query_row("SELECT count(*) FROM login_attempts WHERE ip = ?1 AND substr(name, 1, 1) <> ':'", [&key.0], |row| row.get(0))?
+    } else { 0 };
+    if count >= limit || ip_limit.is_some_and(|limit| ip_count >= limit) {
         tx.commit()?;
-        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many login attempts; try again later".into()));
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, message.into()));
     }
     tx.execute("INSERT INTO login_attempts VALUES (?1, ?2, ?3)", params![key.0, key.1, now])?;
     tx.commit()?;
@@ -73,11 +93,11 @@ mod tests {
         let proxy = "192.0.2.8".parse().unwrap();
         let client = "198.51.100.2".parse::<IpAddr>().unwrap();
         let other = "198.51.100.3".parse().unwrap();
-        let trusted = TrustedProxies(vec![proxy, "192.0.2.9".parse().unwrap()]);
+        let trusted = TrustedProxies(vec![proxy, "192.0.2.9".parse().unwrap()], None);
         let mut headers = HeaderMap::new();
         headers.append("x-forwarded-for", "203.0.113.4, 198.51.100.2".parse().unwrap());
         headers.append("x-forwarded-for", "192.0.2.9".parse().unwrap());
-        assert!(matches!(TrustedProxies(vec![]).client_ip(proxy, &headers), Ok(ip) if ip == proxy));
+        assert!(matches!(TrustedProxies(vec![], None).client_ip(proxy, &headers), Ok(ip) if ip == proxy));
         assert!(matches!(trusted.client_ip(other, &headers), Ok(ip) if ip == other));
         assert!(matches!(trusted.client_ip(proxy, &HeaderMap::new()), Err(ApiError(StatusCode::BAD_REQUEST, _))));
         let Ok(forwarded) = trusted.client_ip(proxy, &headers) else { panic!("expected a client") };
@@ -92,6 +112,17 @@ mod tests {
         headers.insert("x-forwarded-for", "198.51.100.3".parse().unwrap());
         let Ok(forwarded_other) = trusted.client_ip(proxy, &headers) else { panic!("expected a client") };
         assert!(reserve(&db, &key(forwarded_other), 1).is_ok());
+    }
+
+    #[tokio::test]
+    async fn resolves_a_trusted_service_name_without_trusting_other_peers() {
+        let proxy = "127.0.0.1".parse().unwrap();
+        let client: IpAddr = "198.51.100.2".parse().unwrap();
+        let trust = TrustedProxies(vec![], Some("localhost".into()));
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.4, 198.51.100.2".parse().unwrap());
+        assert_eq!(trust.resolve_client_ip(proxy, &headers).await.unwrap(), client);
+        assert_eq!(trust.resolve_client_ip(client, &headers).await.unwrap(), client);
     }
 
     #[test]

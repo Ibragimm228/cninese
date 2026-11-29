@@ -1,8 +1,10 @@
 //! Mòlì sync server: accounts, progress, exam history and a real weekly league.
 
+mod auth;
 mod exam;
 mod login_limit;
 mod motivation;
+mod password_reset;
 mod validate;
 
 use std::{
@@ -11,26 +13,23 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-    Argon2,
-};
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, Query, State},
-    http::{header, HeaderMap, Method, StatusCode},
+    extract::{DefaultBodyLimit, Query, State},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Extension, Json, Router,
 };
 use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tower_http::{cors::{Any, CorsLayer}, limit::RequestBodyLimitLayer};
+use tower_http::{cors::{AllowOrigin, CorsLayer}, limit::RequestBodyLimitLayer};
 
 type Db = Arc<Mutex<Connection>>;
 
+#[derive(Debug)]
 struct ApiError(StatusCode, String);
 
 impl IntoResponse for ApiError {
@@ -82,104 +81,70 @@ fn migrate(db: &Connection) -> rusqlite::Result<()> {
            xp INTEGER NOT NULL,
            PRIMARY KEY (user_id, week)
          );",
-    )
+    )?;
+    auth::migrate(db)
 }
 
 fn hash_token(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Opens a session and returns its bearer token; only the token's hash is stored.
-fn open_session(db: &Connection, user_id: i64) -> rusqlite::Result<String> {
+fn random_token() -> String {
     let mut raw = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut raw);
-    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    db.execute("INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?1, ?2, ?3)", params![hash_token(&token), user_id, now_ms()])?;
+    raw.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+fn open_session(db: &Connection, user_id: i64) -> rusqlite::Result<String> {
+    let token = random_token();
+    let now = now_ms();
+    db.execute("DELETE FROM sessions WHERE created_at <= ?1", [now - SESSION_TTL_MS])?;
+    db.execute("INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?1, ?2, ?3)", params![hash_token(&token), user_id, now])?;
     Ok(token)
 }
 
-fn user_of(db: &Connection, headers: &HeaderMap) -> Result<i64, ApiError> {
-    let token = headers
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
-    db.query_row("SELECT user_id FROM sessions WHERE token_hash = ?1", [hash_token(token)], |r| r.get(0))
+}
+
+fn user_of(db: &Connection, headers: &HeaderMap) -> Result<i64, ApiError> {
+    let token = bearer(headers).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    db.query_row("SELECT user_id FROM sessions WHERE token_hash = ?1 AND created_at > ?2", params![hash_token(token), now_ms() - SESSION_TTL_MS], |r| r.get(0))
         .optional()?
         .ok_or(ApiError(StatusCode::UNAUTHORIZED, "session expired".into()))
-}
-
-#[derive(Deserialize)]
-struct Credentials {
-    name: String,
-    password: String,
-}
-
-#[derive(Serialize)]
-struct Session {
-    token: String,
-    name: String,
-}
-
-async fn register(State(db): State<Db>, Json(c): Json<Credentials>) -> Result<Json<Session>, ApiError> {
-    let name = c.name.trim().to_string();
-    if !(2..=24).contains(&name.chars().count()) {
-        return Err(bad("name must be 2 to 24 characters"));
-    }
-    if !(6..=128).contains(&c.password.len()) {
-        return Err(bad("password must be 6 to 128 characters"));
-    }
-    let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::default().hash_password(c.password.as_bytes(), &salt).map_err(|_| bad("could not hash password"))?.to_string();
-    let db = db.lock().unwrap();
-    match db.execute("INSERT INTO users (name, password, created_at) VALUES (?1, ?2, ?3)", params![name, hash, now_ms()]) {
-        Ok(_) => {}
-        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-            return Err(ApiError(StatusCode::CONFLICT, "this name is taken".into()))
-        }
-        Err(e) => return Err(e.into()),
-    }
-    let token = open_session(&db, db.last_insert_rowid())?;
-    Ok(Json(Session { token, name }))
-}
-
-async fn login(State(db): State<Db>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Extension(proxies): Extension<login_limit::TrustedProxies>, headers: HeaderMap, Json(c): Json<Credentials>) -> Result<Json<Session>, ApiError> {
-    let name = c.name.trim();
-    if !(2..=24).contains(&name.chars().count()) {
-        return Err(ApiError(StatusCode::UNAUTHORIZED, "wrong name or password".into()));
-    }
-    let key = (proxies.client_ip(peer.ip(), &headers)?.to_string(), name.to_ascii_lowercase());
-    let now = now_ms();
-    // the lock is released before the slow password check so it cannot stall other requests
-    let row: Option<(i64, String, String)> = {
-        let db = db.lock().unwrap();
-        login_limit::reserve(&db, &key, now)?;
-        db.query_row("SELECT id, name, password FROM users WHERE name = ?1", [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?
-    };
-    if let Some((id, name, hash)) = row {
-        if !(6..=128).contains(&c.password.len()) {
-            return Err(ApiError(StatusCode::UNAUTHORIZED, "wrong name or password".into()));
-        }
-        let authenticated = tokio::task::spawn_blocking(move || {
-            PasswordHash::new(&hash).is_ok_and(|parsed| Argon2::default().verify_password(c.password.as_bytes(), &parsed).is_ok())
-        }).await.unwrap_or(false);
-        if authenticated {
-            let db = db.lock().unwrap();
-            login_limit::clear(&db, &key)?;
-            let token = open_session(&db, id)?;
-            return Ok(Json(Session { token, name }));
-        }
-    }
-    Err(ApiError(StatusCode::UNAUTHORIZED, "wrong name or password".into()))
 }
 
 async fn logout(State(db): State<Db>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let db = db.lock().unwrap();
     user_of(&db, &headers)?;
-    if let Some(token) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
+    if let Some(token) = bearer(&headers) {
         db.execute("DELETE FROM sessions WHERE token_hash = ?1", [hash_token(token)])?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn logout_all(State(db): State<Db>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    let db = db.lock().unwrap();
+    let user = user_of(&db, &headers)?;
+    db.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn allowed_origin(origin: &HeaderValue) -> bool {
+    let Ok(origin) = origin.to_str() else { return false };
+    if matches!(origin, "https://chinesee.mom" | "https://www.chinesee.mom") {
+        return true;
+    }
+    origin.strip_prefix("https://").and_then(|host| host.strip_suffix(".vercel.app")).is_some_and(|prefix| {
+        prefix.split('.').all(|label| !label.is_empty() && label.len() <= 63
+            && !label.starts_with('-') && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    })
 }
 
 async fn get_progress(State(db): State<Db>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -188,8 +153,8 @@ async fn get_progress(State(db): State<Db>, headers: HeaderMap) -> Result<Json<V
     let row: Option<(String, i64)> =
         db.query_row("SELECT state, updated_at FROM progress WHERE user_id = ?1", [user], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     Ok(Json(match row {
-        Some((state, updated_at)) => json!({ "state": serde_json::from_str::<Value>(&state).unwrap_or(Value::Null), "updatedAt": updated_at }),
-        None => json!({ "state": null, "updatedAt": 0 }),
+        Some((state, updated_at)) => json!({ "state": serde_json::from_str::<Value>(&state).unwrap_or(Value::Null), "updatedAt": updated_at, "accountId": user.to_string() }),
+        None => json!({ "state": null, "updatedAt": 0, "accountId": user.to_string() }),
     }))
 }
 
@@ -267,9 +232,10 @@ async fn main() {
     };
     let app = Router::new()
         .route("/api/health", get(|| async { "ok" }))
-        .route("/api/register", post(register))
-        .route("/api/login", post(login))
+        .merge(auth::routes())
+        .merge(password_reset::routes(password_reset::Mailer::from_env()))
         .route("/api/logout", post(logout))
+        .route("/api/logout-all", post(logout_all))
         .route("/api/progress", get(get_progress).put(put_progress)
             .layer(DefaultBodyLimit::max(validate::MAX_SNAPSHOT_BYTES + 4096)))
         .route("/api/league", get(league))
@@ -277,12 +243,54 @@ async fn main() {
         .route("/api/quests", get(motivation::quests))
         .route("/api/chest/claim", post(motivation::chest))
         .route("/api/exam", get(exam::history).post(exam::record))
-        .layer(Extension(login_limit::TrustedProxies(trusted_proxies)))
+        .layer(Extension(login_limit::TrustedProxies(trusted_proxies, std::env::var("TRUSTED_PROXY_HOST").ok().filter(|host| !host.trim().is_empty()))))
         .layer(RequestBodyLimitLayer::new(validate::MAX_SNAPSHOT_BYTES + 4096))
-        .layer(CorsLayer::new().allow_origin(Any).allow_methods([Method::GET, Method::POST, Method::PUT]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
+        .layer(CorsLayer::new().allow_origin(AllowOrigin::predicate(|origin, _| allowed_origin(origin))).allow_methods([Method::GET, Method::POST, Method::PUT]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
         .with_state(Arc::new(Mutex::new(conn)));
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8787);
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await.expect("bind port");
     println!("moli-server listening on :{port}, database {path}");
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await.expect("serve");
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sessions_expire_and_sign_out_all_revokes_only_the_calling_account() {
+        let db = Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        db.execute("INSERT INTO users (id, name, password, created_at) VALUES (1, 'One', '', 0), (2, 'Two', '', 0)", []).unwrap();
+        let headers = |token| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+            headers
+        };
+        let expired = open_session(&db, 1).unwrap();
+        db.execute("UPDATE sessions SET created_at = ?1 WHERE token_hash = ?2", params![now_ms() - SESSION_TTL_MS, hash_token(&expired)]).unwrap();
+        assert_eq!(user_of(&db, &headers(expired)).unwrap_err().0, StatusCode::UNAUTHORIZED);
+        let current = headers(open_session(&db, 1).unwrap());
+        let second = headers(open_session(&db, 1).unwrap());
+        let unrelated = headers(open_session(&db, 2).unwrap());
+        let db = Arc::new(Mutex::new(db));
+        assert_eq!(logout_all(State(db.clone()), current.clone()).await.unwrap(), StatusCode::NO_CONTENT);
+        let db = db.lock().unwrap();
+        assert!(user_of(&db, &current).is_err());
+        assert!(user_of(&db, &second).is_err());
+        assert_eq!(user_of(&db, &unrelated).unwrap(), 2);
+    }
+
+    #[test]
+    fn cors_only_accepts_allowed_https_hosts() {
+        for origin in ["https://chinesee.mom", "https://www.chinesee.mom", "https://moli-git-branch.vercel.app"] {
+            assert!(allowed_origin(&HeaderValue::from_static(origin)), "{origin}");
+        }
+        for origin in [
+            "http://chinesee.mom", "https://evil.chinesee.mom", "https://vercel.app", "https://evil.vercel.app.example",
+            "https://evil.example/a.vercel.app", "https://evil.example@a.vercel.app", "https://a.vercel.app:443", "null",
+        ] {
+            assert!(!allowed_origin(&HeaderValue::from_static(origin)), "{origin}");
+        }
+    }
 }

@@ -3,12 +3,15 @@ import type { HskLevel } from '../data/types'
 import { isTheme, type ThemeId } from './theme'
 import { createDeviceId } from './wallet'
 
+export type Settings = { sound: boolean; haptics?: boolean; showPinyin: boolean; speechRate: number }
+
 export const initialPreferences = {
   name: 'Ученик',
   dailyGoal: 30,
   hskLevel: null as HskLevel | null,
   companionId: 'chrollo' as CompanionId,
   theme: 'moli' as ThemeId,
+  settings: { sound: true, haptics: true, showPinyin: true, speechRate: 0.85 } as Settings,
   prefsRev: 0,
   prefsAt: 0,
   prefsDeviceId: '',
@@ -40,6 +43,7 @@ export function readPreferences(state: Partial<Preferences>): Preferences {
     hskLevel: state.hskLevel ?? null,
     companionId: companionFor(state.companionId).id,
     theme: isTheme(state.theme) ? state.theme : initialPreferences.theme,
+    settings: { ...initialPreferences.settings, ...state.settings },
     prefsRev: state.prefsRev ?? 0,
     prefsAt: state.prefsAt ?? 0,
     prefsDeviceId: state.prefsDeviceId ?? '',

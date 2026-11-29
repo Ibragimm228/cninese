@@ -27,12 +27,13 @@ const vite = await createServer({
 })
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
-const { claimChest, progressUploadFailed, pull, push, signIn, subscribeProgressUpload } = await vite.ssrLoadModule('/src/lib/sync.ts')
+const { claimChest, passwordResetAvailable, progressUploadFailed, pull, push, requestPasswordReset, resetLocalProgress, resetPassword, session, signIn, signOut, subscribeProgressUpload, upgradeLegacyAccount } = await vite.ssrLoadModule('/src/lib/sync.ts')
 const { addDays, dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const { comparePreferences } = await vite.ssrLoadModule('/src/lib/preferences.ts')
+const { clipLegacyName } = await vite.ssrLoadModule('/src/lib/auth.ts')
 const get = useApp.getState
 
 test('onboarding is required on first visit and completion persists all setup choices', async () => {
@@ -506,6 +507,258 @@ test('saving unchanged preferences does not change state or claim a newer edit',
   get().setCompanion('anya')
   get().finishOnboarding('Student', 40, 2)
   assert.equal(get(), before)
+})
+
+test('account requests send email credentials, migrate legacy logins and require a successful all-device logout', async (t) => {
+  get().reset()
+  get().setName('Display name')
+  t.after(() => localStorage.removeItem('moli-session'))
+  let logoutUnavailable = true
+  let mailEnabled = false
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body, headers } = {}) => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    const payload = body && JSON.parse(body)
+    if (path === '/api/register') {
+      assert.deepEqual(payload, { email: 'User@Example.com', password: 'new-password', name: 'Display name' })
+      assert.equal(headers.Authorization, undefined)
+      return Response.json({ token: 'registered', name: 'Display name' })
+    }
+    if (path === '/api/upgrade-legacy') {
+      assert.deepEqual(payload, { name: 'OldName', password: 'oldpwd', email: 'legacy@example.com', newPassword: 'new-password' })
+      assert.equal(headers.Authorization, undefined)
+      return Response.json({ token: 'legacy', name: 'OldName' })
+    }
+    if (path === '/api/auth/options') return Response.json({ passwordReset: mailEnabled })
+    if (path === '/api/password-reset/request') {
+      assert.deepEqual(payload, { email: 'legacy@example.com' })
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/api/password-reset/finish') {
+      assert.deepEqual(payload, { token: 'ab'.repeat(32), password: 'reset-password' })
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/api/logout-all') {
+      assert.equal(headers.Authorization, 'Bearer legacy')
+      return logoutUnavailable ? new Response(null, { status: 503 }) : new Response(null, { status: 204 })
+    }
+    assert.equal(path, '/api/progress')
+    return method === 'PUT' ? Response.json({ updatedAt: 1 }) : Response.json({ state: null, updatedAt: 0 })
+  })
+  assert.equal(await passwordResetAvailable(), false)
+  mailEnabled = true
+  assert.equal(await passwordResetAvailable(), true)
+  await signIn('register', 'User@Example.com', 'new-password')
+  await upgradeLegacyAccount('OldName', 'oldpwd', 'legacy@example.com', 'new-password')
+  await requestPasswordReset('legacy@example.com')
+  await resetPassword('ab'.repeat(32), 'reset-password')
+  await assert.rejects(signOut(true), /HTTP 503/)
+  assert.equal(session().token, 'legacy')
+  logoutUnavailable = false
+  await signOut(true)
+  assert.equal(session(), null)
+  assert.equal(paths.filter((path) => path === '/api/logout-all').length, 2)
+})
+
+test('revoked or switched sessions cannot upload another account’s local progress', async (t) => {
+  get().reset()
+  get().setName('Guest')
+  get().recordWord('guest-word', true)
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-account-progress:original')
+    localStorage.removeItem('moli-account-progress:other')
+  })
+  const uploads = []
+  let revoked = false
+  let newerServer = false
+  t.mock.method(globalThis, 'fetch', async (url, { method, body, headers } = {}) => {
+    const path = new URL(url).pathname
+    const payload = body && JSON.parse(body)
+    if (path === '/api/login' || path === '/api/register') {
+      const accountId = payload.email.split('@')[0]
+      if (accountId === 'other') assert.equal(payload.name, undefined)
+      return Response.json({ token: accountId, name: accountId, accountId })
+    }
+    assert.equal(path, '/api/progress')
+    const accountId = headers.Authorization.split(' ')[1]
+    if (revoked) return Response.json({ error: 'session expired' }, { status: 401 })
+    if (method !== 'PUT') return Response.json(newerServer && accountId === 'original' ? {
+      state: { xp: 30, xpByDay: { [dayKey()]: 30 }, words: { 'server-word': review(undefined, true, Date.now()) } },
+      updatedAt: 2, accountId,
+    } : { state: null, updatedAt: 0, accountId })
+    assert.equal(Object.hasOwn(payload.state, 'localAccountId'), false)
+    uploads.push([accountId, Object.keys(payload.state.words).sort()])
+    return Response.json({ updatedAt: 1 })
+  })
+  await signIn('register', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word']])
+  get().recordWord('private-word', true)
+  revoked = true
+  await assert.rejects(push(), /session expired/)
+  assert.equal(session(), null)
+  assert.equal(get().localAccountId, 'original')
+  revoked = false
+  await signIn('login', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word', 'private-word']])
+  await signIn('register', 'other@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['other', []])
+  get().recordWord('other-word', true)
+  newerServer = true
+  await signIn('login', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word', 'private-word', 'server-word']])
+  assert.equal(localStorage.getItem('moli-account-progress:original'), null)
+  await signIn('login', 'other@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['other', ['other-word']])
+})
+
+test('legacy usernames accept 24 Unicode code points without splitting astral characters', () => {
+  const name = '学𠮷'.repeat(12)
+  assert.equal(clipLegacyName(name), name)
+  assert.equal(clipLegacyName(name + '𠮷'), name)
+})
+
+test('upgrading the same expired username account keeps its unsynced lessons', async (t) => {
+  get().reset()
+  const token = 'expired-legacy-token'
+  localStorage.setItem('moli-session', JSON.stringify({ token, name: 'Learner' }))
+  t.after(() => localStorage.removeItem('moli-session'))
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, headers, body } = {}) => {
+    const path = new URL(url).pathname
+    if (path === '/api/upgrade-legacy') return Response.json({ token: 'upgraded', name: 'LEARNER', accountId: '7' })
+    assert.equal(path, '/api/progress')
+    if (headers.Authorization === `Bearer ${token}`) return Response.json({ error: 'session expired' }, { status: 401 })
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId: '7' })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 1 })
+  })
+  await assert.rejects(pull(), /session expired/)
+  assert.equal(get().localAccountId, 'legacy:learner')
+  await upgradeLegacyAccount('learner', 'oldpwd', 'learner@example.com', 'new-password')
+  assert.equal(get().localAccountId, '7')
+  assert.equal(uploads[0].lessons['u1-l1'].times, 1)
+})
+
+test('guest progress stays separate from an account backup and comes back on sign-out', async (t) => {
+  get().reset()
+  const key = 'moli-account-progress:guest-merge-account'
+  const today = dayKey()
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  useApp.setState({ gems: 5, walletRev: 3 })
+  localStorage.setItem(key, JSON.stringify({
+    name: 'Saved learner', xp: 30, xpByDay: { [today]: 30 }, lastActiveDay: today, streak: 1, bestStreak: 1,
+    gems: 50, walletRev: 1,
+    lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() } },
+  }))
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem(key)
+    localStorage.removeItem('moli-guest-progress')
+  })
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'guest-merge-token', name: 'Saved learner', accountId: 'guest-merge-account' })
+    if (url.endsWith('/api/logout')) return new Response(null, { status: 204 })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId: 'guest-merge-account' })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 1 })
+  })
+  await signIn('login', 'learner@example.com', 'new-password')
+  assert.deepEqual(Object.keys(uploads[0].lessons), ['u1-l2'])
+  assert.deepEqual(uploads[0].xpByDay, { [today]: 30 })
+  assert.equal(uploads[0].gems, 50)
+  assert.equal(get().name, 'Saved learner')
+  await signOut()
+  assert.equal(session(), null)
+  assert.equal(get().localAccountId, null)
+  assert.deepEqual(Object.keys(get().lessons), ['u1-l1'])
+  assert.deepEqual(get().xpByDay, { [today]: 15 })
+  assert.equal(get().gems, 5)
+  assert.equal(localStorage.getItem('moli-guest-progress'), null)
+})
+
+test('reset clears only the local owner’s backup and restores guest progress after an account reset', async (t) => {
+  const accountId = 'reset-account'
+  const guestKey = 'moli-guest-progress'
+  const otherKey = 'moli-account-progress:other-reset-account'
+  const accountKey = `moli-account-progress:${accountId}`
+  const keys = [guestKey, otherKey, accountKey]
+  const unrelated = 'unrelated-reset-test'
+  t.after(() => {
+    for (const key of [...keys, unrelated, 'moli-session']) localStorage.removeItem(key)
+  })
+  let expired = false
+  t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'reset-token', name: 'Learner', accountId })
+    if (url.endsWith('/api/logout')) return new Response(null, { status: 204 })
+    assert.ok(url.endsWith('/api/progress'))
+    if (expired) return Response.json({ error: 'session expired' }, { status: 401 })
+    return method === 'PUT' ? new Response(null, { status: 503 }) : Response.json({ state: null, updatedAt: 0, accountId })
+  })
+  localStorage.setItem(unrelated, 'keep')
+  for (const mode of ['signed-in', 'expired', 'guest']) {
+    get().reset()
+    expired = false
+    const ownsProgress = mode !== 'guest'
+    if (ownsProgress) await signIn('login', 'reset@example.com', 'new-password')
+    if (mode === 'expired') {
+      expired = true
+      await assert.rejects(pull(), /session expired/)
+      assert.equal(session(), null)
+      assert.equal(get().localAccountId, accountId)
+    }
+    const progress = { xp: 30, lessons: { 'u1-l1': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { first: 1 } }
+    const guest = { xp: 20, lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { guest: 1 } }
+    useApp.setState(progress)
+    const backup = JSON.stringify(progress)
+    localStorage.setItem(accountKey, backup)
+    localStorage.setItem(otherKey, backup)
+    localStorage.setItem(guestKey, JSON.stringify(guest))
+    await resetLocalProgress()
+    assert.equal(session(), null)
+    assert.equal(get().localAccountId, null)
+    assert.equal(get().xp, ownsProgress ? guest.xp : 0)
+    assert.deepEqual(get().lessons, ownsProgress ? guest.lessons : {})
+    assert.deepEqual(get().achievements, ownsProgress ? guest.achievements : {})
+    assert.equal(localStorage.getItem(guestKey), null)
+    assert.equal(localStorage.getItem(accountKey), ownsProgress ? null : backup)
+    assert.equal(localStorage.getItem(otherKey), backup)
+    assert.equal(localStorage.getItem(unrelated), 'keep')
+  }
+})
+
+test('reauth uploads the study settings from the newer preference edit', async (t) => {
+  get().reset()
+  const older = { sound: true, haptics: false, showPinyin: true, speechRate: 0.85 }
+  const newer = { sound: false, haptics: true, showPinyin: false, speechRate: 1.1 }
+  const now = Date.now()
+  const accountId = 'settings-account'
+  useApp.setState({ localAccountId: accountId, settings: older, prefsAt: now })
+  t.after(() => localStorage.removeItem('moli-session'))
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'settings-token', name: 'Test', accountId })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: {
+      settings: newer, prefsAt: now + 1000, prefsRev: 1, prefsDeviceId: 'remote',
+    }, updatedAt: 1, accountId })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 2 })
+  })
+  await signIn('login', 'settings@example.com', 'new-password')
+  assert.deepEqual(get().settings, newer)
+  assert.deepEqual(uploads[0].settings, newer)
+  const synchronized = get()
+  get().setSettings(newer)
+  assert.equal(get(), synchronized)
+  get().setSettings({ showPinyin: true })
+  assert.ok(get().prefsAt > synchronized.prefsAt)
+  await signIn('login', 'settings@example.com', 'new-password')
+  assert.deepEqual(uploads[1].settings, { ...newer, showPinyin: true })
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {

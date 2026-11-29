@@ -18,7 +18,7 @@ import { FREEZE_COST, MAX_FREEZES } from '../lib/motivation'
 import { preferredHskLevel } from '../lib/progress'
 import { hasChineseVoice } from '../lib/speech'
 import { useApp } from '../lib/store'
-import { session, signOut } from '../lib/sync'
+import { resetLocalProgress, session } from '../lib/sync'
 
 export default function Profile() {
   const s = useApp()
@@ -143,7 +143,7 @@ export default function Profile() {
             <p className="mt-1 text-sm text-ink-soft">Удалит весь прогресс, XP и достижения в этом браузере.{session() && ' Вы выйдете из аккаунта, сохранённая в нём копия останется.'}</p>
             {confirmReset ? (
               <div className="mt-4 flex gap-2">
-                <Button variant="wrong" onClick={() => { if (session()) void signOut(); else s.reset(); setConfirmReset(false) }}>Да, сбросить</Button>
+                <Button variant="wrong" onClick={() => { void resetLocalProgress(); setConfirmReset(false) }}>Да, сбросить</Button>
                 <Button variant="ghost" onClick={() => setConfirmReset(false)}>Отмена</Button>
               </div>
             ) : (
