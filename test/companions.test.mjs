@@ -381,6 +381,30 @@ test('a stale tab cannot upload a theme change with the other tab’s newer sync
   assert.deepEqual(remote.state.words['w-g0w'], card)
 })
 
+test('sign-in uses the existing account’s preferences instead of the guest onboarding choices', async (t) => {
+  get().reset()
+  get().finishOnboarding('Guest', 70, 4)
+  get().setTheme('void')
+  get().setCompanion('anya')
+  const prefs = {
+    name: 'Account', dailyGoal: 45, hskLevel: 2, theme: 'manga', companionId: 'ichigo',
+    prefsRev: 1, prefsAt: 1, prefsDeviceId: 'account',
+  }
+  t.after(() => localStorage.removeItem('moli-session'))
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-account-prefs', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: { ...prefs, xp: 50 }, updatedAt: 2 })
+    uploads.push(JSON.parse(body))
+    return Response.json({ updatedAt: 3 })
+  })
+  await signIn('login', 'Test', 'example')
+  assert.equal(get().xp, 50)
+  assert.equal(uploads.length, 0)
+  for (const [key, value] of Object.entries(prefs)) assert.equal(get()[key], value, key)
+})
+
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
   get().reset()
   t.after(() => {

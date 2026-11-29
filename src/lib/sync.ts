@@ -101,6 +101,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 /** Whose progress this tab holds; another tab may have signed in as someone else since. */
 let owner = session()?.token
 let syncBase = 0
+let accountPreferencesPending = false
 
 let writes = Promise.resolve()
 let uploadFailed = false
@@ -168,7 +169,11 @@ async function upload(): Promise<void> {
       if (session()?.token !== token) return
       const { state, updatedAt } = await call<SavedProgress>('/api/progress')
       if (session()?.token !== token) return
-      if (state) applyUploadState(mergeProgress(useApp.getState(), state))
+      if (state) applyUploadState({
+        ...mergeProgress(useApp.getState(), state),
+        ...(accountPreferencesPending ? readPreferences(state) : {}),
+      })
+      accountPreferencesPending = false
       base = updatedAt
     }
   }
@@ -183,7 +188,9 @@ export async function pull(): Promise<void> {
   const current = useApp.getState()
   syncBase = updatedAt
   const remotePrefs = state && readPreferences(state)
-  const prefsOrder = remotePrefs ? comparePreferences(remotePrefs, current) : 0
+  const preferAccount = accountPreferencesPending
+  accountPreferencesPending = false
+  const prefsOrder = remotePrefs ? (preferAccount ? 1 : comparePreferences(remotePrefs, current)) : 0
   if (state && (state.xp ?? 0) >= current.xp) {
     const { economyUpdatedAt, ...progress } = state
     applyUploadState({
@@ -198,7 +205,10 @@ export async function pull(): Promise<void> {
     })
     if (prefsOrder < 0) await push()
   } else {
-    if (state) applyUploadState(mergeProgress(current, state))
+    if (state) applyUploadState({
+      ...mergeProgress(current, state),
+      ...(preferAccount ? readPreferences(state) : {}),
+    })
     await push()
   }
 }
@@ -208,6 +218,7 @@ export async function signIn(mode: 'login' | 'register', name: string, password:
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0
+  accountPreferencesPending = mode === 'login'
   await pull()
   window.dispatchEvent(new Event(SESSION_EVENT))
   return s
@@ -224,6 +235,7 @@ export async function signOut(): Promise<void> {
   owner = undefined
   setUploadFailed(false)
   syncBase = 0
+  accountPreferencesPending = false
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()
   reset()
