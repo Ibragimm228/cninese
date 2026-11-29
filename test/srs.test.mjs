@@ -25,11 +25,12 @@ test('rehydrates SM-2 cards without moving their due date or losing their statis
   localStorage.setItem('moli-progress', JSON.stringify({ version: 1, state: { words: { old, lapsed, fresh }, xp: 25 } }))
   await useApp.persist.rehydrate()
   const state = useApp.getState()
-  const { fsrs: memory, reps: legacyReps, interval: legacyInterval, ease: legacyEase, ...counts } = state.words.old
+  const { fsrs: memory, fsrsReviewedAt, reps: legacyReps, interval: legacyInterval, ease: legacyEase, ...counts } = state.words.old
   const { due, lastSeen, correct, wrong, lapses } = old
   assert.deepEqual(counts, { due, lastSeen, correct, wrong, lapses })
   assert.equal(memory.state, State.Review)
   assert.equal(memory.stability, 8)
+  assert.equal(fsrsReviewedAt, lastSeen)
   assert.ok(legacyReps >= 2 && legacyInterval > 0 && Number.isFinite(legacyEase))
   assert.equal(state.words.lapsed.fsrs.state, State.Relearning)
   assert.equal(state.words.fresh.fsrs.state, State.New)
@@ -109,6 +110,23 @@ test('early successes count and update drift without advancing the FSRS learning
   assert.equal(wrong.wrong, 1)
   assert.ok(wrong.due < first.due)
   assert.equal(review(after.words.first, true, first.due).fsrs.state, State.Review)
+})
+
+test('rebuilds stale FSRS memory after an old client grades a hybrid snapshot', () => {
+  const fresh = newProgress(now)
+  const firstGrade = { ...fresh, correct: 1, reps: 1, ease: 2.55, interval: 1, due: now + day, lastSeen: now }
+  const { fsrsReviewedAt, ...withoutMarker } = firstGrade
+  for (const hybrid of [firstGrade, withoutMarker]) {
+    const card = migrateWords({ hybrid }).hybrid
+    assert.equal(card.fsrs.state, State.Review)
+    assert.equal(card.fsrs.reps, 1)
+    assert.equal(card.correct, 1)
+    assert.equal(card.due, firstGrade.due)
+    assert.equal(review(card, true, card.due).fsrs.reps, 2)
+    assert.deepEqual(migrateWords({ card }).card, card)
+  }
+  const early = review(review(undefined, true, now), true, now + 1000)
+  assert.deepEqual(migrateWords({ early }).early, early)
 })
 
 test('drift predicts before observing the label, shares state across words, and resets the following day', () => {
