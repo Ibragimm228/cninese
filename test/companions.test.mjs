@@ -434,6 +434,33 @@ test('pull extends a higher-XP local streak with the next server study day', asy
   }
 })
 
+test('sign-in cannot revive an expired streak and spend a freeze bought after expiry', async (t) => {
+  get().reset()
+  const today = dayKey()
+  const lastDay = addDays(today, -2)
+  const earlierDay = addDays(today, -3)
+  useApp.setState({
+    xp: 30, xpByDay: { [lastDay]: 15, [earlierDay]: 15 },
+    lastActiveDay: lastDay, streak: 2, bestStreak: 2,
+  })
+  get().syncStreak()
+  assert.equal(get().streak, 0)
+  assert.equal(get().buyFreeze(), true)
+  t.after(() => localStorage.removeItem('moli-session'))
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-expired-streak', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: {
+      xp: 15, xpByDay: { [earlierDay]: 15 }, lastActiveDay: earlierDay, streak: 1, bestStreak: 1,
+    }, updatedAt: 1 })
+    assert.equal(JSON.parse(body).state.streak, 0)
+    return Response.json({ updatedAt: 2 })
+  })
+  await signIn('login', 'Test', 'example')
+  get().syncStreak()
+  assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak, get().freezes], [lastDay, 0, 2, 1])
+})
+
 test('the latest preference edit wins regardless of how many edits each device made', () => {
   const earlier = { prefsAt: 10, prefsRev: 9, prefsDeviceId: 'b' }
   const later = { prefsAt: 20, prefsRev: 1, prefsDeviceId: 'a' }

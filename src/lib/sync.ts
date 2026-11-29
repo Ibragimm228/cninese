@@ -59,9 +59,11 @@ function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | u
 const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
 
 function mergedStreak(lastActiveDay: string | null, xpByDay: AppState['xpByDay'], ...sources: Partial<Pick<AppState, 'lastActiveDay' | 'streak'>>[]) {
+  const today = dayKey()
+  if (lastActiveDay !== today && lastActiveDay !== addDays(today, -1)) return 0
   let streak = 0
   let studyDays = 0
-  for (let day = lastActiveDay; day; day = addDays(day, -1)) {
+  for (let day = lastActiveDay; ; day = addDays(day, -1)) {
     for (const source of sources) {
       if (source.lastActiveDay === day && source.streak) streak = Math.max(streak, studyDays + source.streak)
     }
