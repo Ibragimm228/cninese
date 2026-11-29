@@ -21,6 +21,9 @@ use crate::{
 };
 
 const RESET_TTL_MS: i64 = 30 * 60 * 1000;
+const RECIPIENT_COOLDOWN_MS: i64 = 5 * 60 * 1000;
+const RECIPIENT_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
+const RECIPIENT_CAP: i64 = 3;
 
 #[derive(Clone)]
 pub struct Mailer {
@@ -91,13 +94,41 @@ struct ResetPassword {
 }
 
 fn issue(db: &Connection, email: &str, now: i64) -> rusqlite::Result<Option<String>> {
-    db.execute("DELETE FROM password_resets WHERE expires_at <= ?1", [now])?;
-    let token = random_token();
-    let inserted = db.execute(
-        "INSERT INTO password_resets (token_hash, user_id, expires_at) SELECT ?1, id, ?2 FROM users WHERE email = ?3",
-        params![hash_token(&token), now + RESET_TTL_MS, email],
+    let tx = db.unchecked_transaction()?;
+    tx.execute("DELETE FROM password_resets WHERE expires_at <= ?1", [now])?;
+    tx.execute(
+        "DELETE FROM password_reset_deliveries WHERE sent_at <= ?1",
+        [now - RECIPIENT_WINDOW_MS],
     )?;
-    Ok((inserted > 0).then_some(token))
+    let user: Option<i64> = tx
+        .query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let Some(user) = user else {
+        tx.commit()?;
+        return Ok(None);
+    };
+    let (count, last): (i64, Option<i64>) = tx.query_row(
+        "SELECT COUNT(*), MAX(sent_at) FROM password_reset_deliveries WHERE user_id = ?1",
+        [user],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if count >= RECIPIENT_CAP || last.is_some_and(|last| last > now - RECIPIENT_COOLDOWN_MS) {
+        tx.commit()?;
+        return Ok(None);
+    }
+    let token = random_token();
+    tx.execute(
+        "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![hash_token(&token), user, now + RESET_TTL_MS],
+    )?;
+    tx.execute(
+        "INSERT INTO password_reset_deliveries (user_id, sent_at) VALUES (?1, ?2)",
+        params![user, now],
+    )?;
+    tx.commit()?;
+    Ok(Some(token))
 }
 
 async fn request(
@@ -210,8 +241,11 @@ mod tests {
                 .0,
             StatusCode::BAD_REQUEST
         );
-        let valid = issue(&db, "test@example.com", 20).unwrap().unwrap();
-        let other = issue(&db, "test@example.com", 25).unwrap().unwrap();
+        let now = 10 + RESET_TTL_MS;
+        let valid = issue(&db, "test@example.com", now).unwrap().unwrap();
+        let other = issue(&db, "test@example.com", now + RECIPIENT_COOLDOWN_MS)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             db.query_row(
                 "SELECT count(*) FROM password_resets WHERE token_hash = ?1",
@@ -221,9 +255,10 @@ mod tests {
             .unwrap(),
             0
         );
-        finish(&db, &valid, "new hash", 26).unwrap();
-        assert!(finish(&db, &valid, "bad", 27).is_err());
-        assert!(finish(&db, &other, "bad", 28).is_err());
+        let now = now + RECIPIENT_COOLDOWN_MS + 1;
+        finish(&db, &valid, "new hash", now).unwrap();
+        assert!(finish(&db, &valid, "bad", now).is_err());
+        assert!(finish(&db, &other, "bad", now).is_err());
         assert_eq!(
             db.query_row("SELECT password FROM users WHERE id = 1", [], |r| r
                 .get::<_, String>(0))
@@ -235,5 +270,23 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn recipient_limit_survives_token_use_and_ignores_address_case() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::migrate(&db).unwrap();
+        db.execute("INSERT INTO users (name, password, created_at, email) VALUES ('A', '', 0, 'a@example.com'), ('B', '', 0, 'b@example.com')", []).unwrap();
+        let issue_for =
+            |email, now| issue(&db, &auth::normalize_email(email).unwrap(), now).unwrap();
+        let first = issue_for("a@example.com", 0).unwrap();
+        finish(&db, &first, "new hash", 1).unwrap();
+        assert!(issue_for("A@EXAMPLE.COM", 1).is_none());
+        assert!(issue_for("b@example.com", 1).is_some());
+        for attempt in 1..RECIPIENT_CAP {
+            assert!(issue_for("a@example.com", RECIPIENT_COOLDOWN_MS * attempt).is_some());
+        }
+        assert!(issue_for("a@example.com", RECIPIENT_COOLDOWN_MS * RECIPIENT_CAP).is_none());
+        assert!(issue_for("a@example.com", RECIPIENT_WINDOW_MS).is_some());
     }
 }

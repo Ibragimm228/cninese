@@ -55,7 +55,13 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
            expires_at INTEGER NOT NULL
          );
-         CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets(expires_at);",
+         CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets(expires_at);
+         CREATE TABLE IF NOT EXISTS password_reset_deliveries (
+           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           sent_at INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS password_reset_delivery_user ON password_reset_deliveries(user_id, sent_at);
+         CREATE INDEX IF NOT EXISTS password_reset_delivery_expiry ON password_reset_deliveries(sent_at);",
     )
 }
 
