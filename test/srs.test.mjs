@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { createEmptyCard, fsrs, Rating, State } from 'ts-fsrs'
+import { createEmptyCard, default_maximum_interval, fsrs, Rating, State } from 'ts-fsrs'
 import { createServer } from 'vite'
 
 const storage = new Map()
@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, 'window', { configurable: true, value: { local
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: localStorage })
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false }, appType: 'custom' })
 after(() => vite.close())
-const { baseRecall, driftAt, newProgress, review, strength, updateDrift } = await vite.ssrLoadModule('/src/lib/srs.ts')
+const { baseRecall, driftAt, migrateWords, newProgress, review, strength, updateDrift } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
 const { generatePractice } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { dueWords, weakWords, reviewForecast } = await vite.ssrLoadModule('/src/lib/progress.ts')
@@ -33,7 +33,23 @@ test('rehydrates SM-2 cards without moving their due date or losing their statis
   assert.equal(state.words.lapsed.fsrs.state, State.Relearning)
   assert.equal(state.words.fresh.fsrs.state, State.New)
   assert.equal(state.xp, 25)
-  assert.equal(JSON.parse(localStorage.getItem('moli-progress')).version, 2)
+  assert.equal(JSON.parse(localStorage.getItem('moli-progress')).version, 3)
+})
+
+test('caps oversized SM-2 schedules even if they already passed through the first FSRS migration', () => {
+  let old = { reps: 0, ease: 2.5, interval: 0, due: now, lastSeen: now, correct: 0, wrong: 0, lapses: 0 }
+  for (let i = 1; i <= 40; i++) {
+    const interval = i === 1 ? 1 : i === 2 ? 3 : Math.round(old.interval * old.ease)
+    old = { ...old, reps: i, correct: i, interval, due: now + interval * day, ease: Math.min(3, old.ease + .05) }
+  }
+  assert.ok(old.due > Number.MAX_SAFE_INTEGER)
+  const transitional = { ...old, fsrs: { ...review(undefined, true, now).fsrs, state: State.Review, stability: old.interval, scheduled_days: old.interval } }
+  for (const word of [old, transitional]) {
+    const card = migrateWords({ long: word }).long
+    assert.equal(card.due, now + default_maximum_interval * day)
+    assert.equal(card.fsrs.scheduled_days, default_maximum_interval)
+    assert.equal(review(card, true, card.due).correct, 41)
+  }
 })
 
 test('uses the official default FSRS intervals for Again, Good, and clean Easy on mature cards', () => {

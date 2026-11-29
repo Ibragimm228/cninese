@@ -62,11 +62,13 @@ fn is_word_progress(value: &Value) -> bool {
     }
     let Some(card) = value.get("fsrs") else { return true; };
     let non_negative = |v: &Value, keys: &[&str]| keys.iter().all(|key| v[*key].as_u64().is_some());
+    let legacy_schedule_number = |n: &Value| n.as_f64().is_some_and(|n| n >= 0.0 && n.fract() == 0.0);
     let Some(state) = card["state"].as_u64().filter(|state| *state <= 3) else { return false; };
     let stability = card["stability"].as_f64();
     let difficulty = card["difficulty"].as_f64();
-    non_negative(value, &["due", "lastSeen", "correct", "wrong", "lapses"])
-        && non_negative(card, &["elapsed_days", "scheduled_days", "learning_steps", "reps", "lapses"])
+    non_negative(value, &["lastSeen", "correct", "wrong", "lapses"])
+        && non_negative(card, &["elapsed_days", "learning_steps", "reps", "lapses"])
+        && legacy_schedule_number(&value["due"]) && legacy_schedule_number(&card["scheduled_days"])
         && if state == 0 {
             stability == Some(0.0) && difficulty == Some(0.0)
         } else {
@@ -208,6 +210,18 @@ mod tests {
         s["words"]["w-new"]["fsrs"]["stability"] = json!(0.9);
         s["reviewDrift"]["s"] = json!(2);
         assert_eq!(check(&s, &week()).unwrap_err(), "reviewDrift: invalid state");
+    }
+
+    #[test]
+    fn accepts_transitional_fsrs_snapshots_with_oversized_legacy_schedules() {
+        let mut s = good();
+        s["words"]["w-legacy"] = json!({
+            "fsrs": {"stability": 1e23, "difficulty": 3.0, "elapsed_days": 0, "scheduled_days": 1e23, "learning_steps": 0, "reps": 40, "lapses": 0, "state": 2},
+            "due": 1e30, "lastSeen": 1795490000000i64, "correct": 40, "wrong": 0, "lapses": 0,
+        });
+        assert!(check(&s, &week()).is_ok());
+        s["words"]["w-legacy"]["due"] = json!(0.5);
+        assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
     }
 
     #[test]

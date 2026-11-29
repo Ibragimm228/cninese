@@ -278,7 +278,7 @@ export const useApp = create<AppState & Actions>()(
     }),
     {
       name: 'moli-progress',
-      version: 2,
+      version: 3,
       migrate: (persisted) => {
         const saved = persisted as Partial<AppState> | undefined
         return { ...saved, words: migrateWords(saved?.words ?? {}) }

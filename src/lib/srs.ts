@@ -1,4 +1,4 @@
-import { createEmptyCard, default_request_retention, default_w, forgetting_curve, fsrs, Rating, State, type Card, type CardInput, type Grade } from 'ts-fsrs'
+import { createEmptyCard, default_maximum_interval, default_request_retention, default_w, forgetting_curve, fsrs, Rating, S_MAX, State, type Card, type CardInput, type Grade } from 'ts-fsrs'
 import { dayKey } from './date'
 
 const scheduler = fsrs()
@@ -35,16 +35,26 @@ export function newProgress(now = Date.now()): WordProgress {
 export function migrateWords(words: Record<string, WordProgress | LegacyProgress>) {
   const now = Date.now()
   return Object.fromEntries(Object.entries(words).map(([id, word]) => {
-    if ('fsrs' in word) return [id, word]
-    const { due = now, lastSeen = Math.min(now, due), correct = 0, wrong = 0, lapses = 0, interval = 0, ease = 2.5, reps = 0 } = word
+    const rawDue = Number.isFinite(word.due) ? word.due : now
+    const { lastSeen = Math.min(now, rawDue), correct = 0, wrong = 0, lapses = 0 } = word
+    const due = Math.min(rawDue, (lastSeen || now) + default_maximum_interval * DAY)
+    if ('fsrs' in word) {
+      const { stability, scheduled_days } = word.fsrs
+      return [id, { ...word, due, fsrs: {
+        ...word.fsrs,
+        stability: Math.min(stability, S_MAX),
+        scheduled_days: Math.min(scheduled_days, default_maximum_interval),
+      } }]
+    }
+    const { interval = 0, ease = 2.5, reps = 0 } = word
     const memory = newProgress(lastSeen).fsrs
     if (correct + wrong > 0) {
       memory.state = reps > 0 ? State.Review : correct ? State.Relearning : State.Learning
       memory.reps = correct + wrong
       memory.lapses = correct ? Math.min(lapses, wrong) : 0
       // FSRS stability is the number of days until retention falls to 90%.
-      memory.stability = reps > 0 ? Math.max(1, interval) : default_w[Rating.Again - 1]
-      memory.scheduled_days = Math.max(0, Math.round(interval))
+      memory.stability = reps > 0 ? Math.min(S_MAX, Math.max(1, interval)) : default_w[Rating.Again - 1]
+      memory.scheduled_days = Math.min(default_maximum_interval, Math.max(0, Math.round(interval)))
       memory.difficulty = Math.min(10, Math.max(1, 5 + (2.5 - ease) * 4))
     }
     return [id, { fsrs: memory, due, lastSeen, correct, wrong, lapses }]
