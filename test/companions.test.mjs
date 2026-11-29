@@ -294,7 +294,7 @@ test('retrying a failed upload merges reviews even if the other device saves aga
   assert.deepEqual(get().toneAccuracy, { 1: { correct: 1, total: 3 }, 2: { correct: 1, total: 1 } })
   assert.deepEqual(get().characterAccuracy, { '好': { correct: 1, total: 1 }, '学': { correct: 1, total: 1 } })
   assert.deepEqual([get().stats.totalCorrect, get().stats.totalAnswers], [2, 7])
-  assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak], [today, 1, 4])
+  assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak], [today, 2, 4])
   assert.deepEqual([get().hearts, get().heartsUpdatedAt], localHearts)
   assert.deepEqual([get().name, get().companionId, get().theme, get().onboarded, get().dailyGoal, get().settings.sound],
     ['Local', 'anya', 'poster', true, 60, false])
@@ -404,6 +404,34 @@ test('sign-in uses the existing account’s preferences instead of the guest onb
   assert.equal(get().xp, 50)
   assert.equal(uploads.length, 0)
   for (const [key, value] of Object.entries(prefs)) assert.equal(get()[key], value, key)
+})
+
+test('pull extends a higher-XP local streak with the next server study day', async (t) => {
+  const today = dayKey()
+  const yesterday = addDays(today, -1)
+  t.after(() => localStorage.removeItem('moli-session'))
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-streak', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: {
+      xp: 15, xpByDay: { [today]: 15 }, lastActiveDay: today, streak: 1, bestStreak: 1,
+    }, updatedAt: 1 })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 2 })
+  })
+  for (const [daysBack, expectedStreak] of [[2, 3], [3, 3], [4, 2]]) {
+    get().reset()
+    useApp.setState({
+      xp: 30, xpByDay: { [yesterday]: 15, [addDays(today, -daysBack)]: 15 },
+      lastActiveDay: yesterday, streak: daysBack === 4 ? 1 : 2, bestStreak: 2,
+    })
+    await signIn('login', 'Test', 'example')
+    const saved = uploads.at(-1)
+    assert.deepEqual([saved.lastActiveDay, saved.streak, saved.bestStreak], [today, expectedStreak, expectedStreak])
+    assert.equal(saved.xp, 45)
+    assert.equal(get().streak, expectedStreak)
+  }
 })
 
 test('the latest preference edit wins regardless of how many edits each device made', () => {

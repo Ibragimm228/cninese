@@ -1,5 +1,5 @@
 import type { HskLevel } from '../data/types'
-import { dayKey } from './date'
+import { addDays, dayKey } from './date'
 import { comparePreferences, readPreferences } from './preferences'
 import { migrateWords } from './srs'
 import { hasCompletedOnboarding, useApp, type AppState } from './store'
@@ -51,10 +51,23 @@ function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | u
 
 const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
 
+function mergedStreak(lastActiveDay: string | null, xpByDay: AppState['xpByDay'], ...sources: Partial<Pick<AppState, 'lastActiveDay' | 'streak'>>[]) {
+  let streak = 0
+  let studyDays = 0
+  for (let day = lastActiveDay; day; day = addDays(day, -1)) {
+    for (const source of sources) {
+      if (source.lastActiveDay === day && source.streak) streak = Math.max(streak, studyDays + source.streak)
+    }
+    if (!(xpByDay[day] > 0)) break
+    studyDays++
+  }
+  return Math.max(streak, studyDays)
+}
+
 function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state']>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
-  const remoteStreak = remote.lastActiveDay === lastActiveDay ? remote.streak ?? 0 : 0
+  const streak = mergedStreak(lastActiveDay, xpByDay, local, remote)
   const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
   const localWallet = readWallet(local)
   const remoteWallet = readWallet(remote)
@@ -73,8 +86,8 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
       times: Math.max(a.times, b.times), bestAccuracy: Math.max(a.bestAccuracy, b.bestAccuracy), lastAt: Math.max(a.lastAt, b.lastAt),
     })),
     lastActiveDay,
-    streak: Math.max(local.lastActiveDay === lastActiveDay ? local.streak : 0, remoteStreak),
-    bestStreak: Math.max(local.bestStreak, remote.bestStreak ?? 0),
+    streak,
+    bestStreak: Math.max(streak, local.bestStreak, remote.bestStreak ?? 0),
     stories: { ...remote.stories, ...local.stories },
     achievements: mergeRecords(local.achievements, remote.achievements, Math.min),
     stats: { ...local.stats, ...mergeRecords(local.stats, remote.stats, Math.max) },
