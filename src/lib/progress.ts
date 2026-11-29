@@ -1,5 +1,5 @@
 import { State } from 'ts-fsrs'
-import { advancedLevelFromId, getCourse, getWord } from '../data/course'
+import { advancedLevelFromId, getCourse, getLesson, getUnit, getWord } from '../data/course'
 import { lessons, units } from '../data/curriculum'
 import type { Lesson, Word } from '../data/types'
 import type { AppState } from './store'
@@ -9,12 +9,19 @@ export type LessonStatus = 'done' | 'current' | 'locked'
 
 function lessonTrack(id: string) {
   const level = advancedLevelFromId(id)
-  return level ? getCourse(level)?.lessons ?? [] : lessons
+  if (level) return getCourse(level)?.lessons ?? []
+  const unit = getUnit(getLesson(id)?.unitId ?? id)
+  return unit ? getCourse(unit.level)?.lessons ?? [] : []
 }
 
 export function currentLessonIndex(s: Pick<AppState, 'lessons'>, track = lessons): number {
   const i = track.findIndex((l) => !s.lessons[l.id])
   return i === -1 ? track.length : i
+}
+
+export function preferredHskLevel(s: Pick<AppState, 'lessons' | 'hskLevel'>) {
+  const next = lessons[currentLessonIndex(s)]
+  return s.hskLevel ?? (next ? getUnit(next.unitId)?.level : 4) ?? 4
 }
 
 export function lessonStatus(s: Pick<AppState, 'lessons'>, lesson: Lesson): LessonStatus {
@@ -84,12 +91,13 @@ export function weakWords(s: ReviewProgress, now = Date.now()): Word[] {
   return rankedWords(s, learnedWords(s), now).filter((row) => row.weak).map(({ word }) => word)
 }
 
-export function wordsBeforeLesson(lesson: Lesson): Word[] {
+export function wordsBeforeLesson(lesson: Lesson, progress?: Pick<AppState, 'words'>): Word[] {
   const track = lessonTrack(lesson.id)
   const idx = track.indexOf(lesson)
-  const ids = new Set<string>()
-  for (const l of track.slice(0, idx)) l.newWordIds.forEach((id) => ids.add(id))
-  return [...ids].map((id) => getWord(id)!).filter(Boolean)
+  const earlier = idx > 0 ? track.slice(0, idx).flatMap((l) => l.newWordIds) : []
+  const ids = new Set([...Object.keys(progress?.words ?? {}), ...earlier])
+  for (const id of lesson.newWordIds) ids.delete(id)
+  return [...ids].map(getWord).filter((word): word is Word => !!word)
 }
 
 export function currentUnit(s: Pick<AppState, 'lessons'>) {

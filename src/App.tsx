@@ -1,13 +1,11 @@
 import { Component, lazy, Suspense, useLayoutEffect, type ReactNode } from 'react'
 import { MotionConfig } from 'framer-motion'
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import Learn from './pages/Learn'
 import { useApp } from './lib/store'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
 
-const Landing = lazy(() => import('./pages/Landing'))
-const LandingStage = lazy(() => import('./pages/LandingStage'))
 const Welcome = lazy(() => import('./pages/Welcome'))
 const Practice = lazy(() => import('./pages/Practice'))
 const Handwriting = lazy(() => import('./pages/Handwriting'))
@@ -68,7 +66,7 @@ function AppContent() {
 function AppRoutes() {
   const { pathname, hash } = useLocation()
   const navigationType = useNavigationType()
-  const classic = useApp((s) => !s.theme || s.theme === 'moli')
+  const onboarded = useApp((s) => s.onboarded)
 
   useLayoutEffect(() => {
     if (navigationType !== 'POP' && !hash) window.scrollTo(0, 0)
@@ -77,23 +75,24 @@ function AppRoutes() {
   return (
     <Suspense fallback={<Loader />}>
       <Routes>
-        <Route path="/" element={classic ? <Landing /> : <LandingStage />} />
-        <Route path="/welcome" element={<Welcome />} />
-        <Route path="/lesson/:id" element={<LessonRoute />} />
-        <Route path="/practice/:mode" element={<PracticeRoute />} />
-        <Route path="/practice/handwriting" element={<Handwriting />} />
-        <Route path="/practice/pronunciation" element={<Pronunciation />} />
-        <Route path="/practice/dialogues" element={<Dialogues />} />
-        <Route path="/practice/reader/:id?" element={<Reader />} />
-        <Route element={<AppShell />}>
-          <Route path="/learn" element={<Learn />} />
-          <Route path="/practice" element={<Practice />} />
-          <Route path="/characters" element={<Characters />} />
-          <Route path="/tones" element={<Tones />} />
-          <Route path="/exam" element={<Exam />} />
-          <Route path="/league" element={<League />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="/stats" element={<Stats />} />
+        <Route path="/" element={onboarded ? <Navigate to="/learn" replace /> : <Welcome />} />
+        <Route element={onboarded ? <Outlet /> : <Navigate to="/" replace />}>
+          <Route path="/lesson/:id" element={<LessonRoute />} />
+          <Route path="/practice/:mode" element={<PracticeRoute />} />
+          <Route path="/practice/handwriting" element={<Handwriting />} />
+          <Route path="/practice/pronunciation" element={<Pronunciation />} />
+          <Route path="/practice/dialogues" element={<Dialogues />} />
+          <Route path="/practice/reader/:id?" element={<Reader />} />
+          <Route element={<AppShell />}>
+            <Route path="/learn" element={<Learn />} />
+            <Route path="/practice" element={<Practice />} />
+            <Route path="/characters" element={<Characters />} />
+            <Route path="/tones" element={<Tones />} />
+            <Route path="/exam" element={<Exam />} />
+            <Route path="/league" element={<League />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/stats" element={<Stats />} />
+          </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

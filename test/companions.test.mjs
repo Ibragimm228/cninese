@@ -34,6 +34,65 @@ const { companionFor, companions } = await vite.ssrLoadModule('/src/data/compani
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const get = useApp.getState
 
+test('onboarding is required on first visit and completion persists all setup choices', async () => {
+  assert.equal(get().onboarded, false)
+  get().setTheme('void')
+  get().setCompanion('anya')
+  const key = 'moli-progress'
+  const draft = localStorage.getItem(key)
+  await useApp.persist.rehydrate()
+  assert.equal(get().onboarded, false)
+
+  get().finishOnboarding('  Ли  ', 50, 3)
+  const completed = localStorage.getItem(key)
+  get().reset()
+  localStorage.setItem(key, completed)
+  await useApp.persist.rehydrate()
+  const { onboarded, name, theme, companionId, dailyGoal, hskLevel } = get()
+  assert.deepEqual({ onboarded, name, theme, companionId, dailyGoal, hskLevel },
+    { onboarded: true, name: 'Ли', theme: 'void', companionId: 'anya', dailyGoal: 50, hskLevel: 3 })
+
+  get().reset()
+  localStorage.setItem(key, draft)
+  await useApp.persist.rehydrate()
+  assert.equal(get().onboarded, false)
+})
+
+test('legacy completion is respected even with default settings and zero XP', async () => {
+  get().reset()
+  localStorage.setItem('moli-progress', JSON.stringify({
+    version: 3, state: { onboarded: true, dailyGoal: 30, companionId: 'chrollo', theme: 'moli' },
+  }))
+  await useApp.persist.rehydrate()
+  assert.equal(get().onboarded, true)
+  assert.equal(get().hskLevel, null)
+})
+
+test('any saved learning activity bypasses setup even without a completed lesson', async () => {
+  const activity = {
+    toneAccuracy: { 3: { correct: 0, total: 1 } },
+    characterAccuracy: { 人: { correct: 0, total: 1 } },
+    stats: { charsWritten: 1 },
+    stories: { 'story-1': true },
+    xpByDay: { '2026-11-29': 15 },
+    achievements: { writer: 123 },
+    bestStreak: 1,
+    streak: 1,
+    lastActiveDay: '2026-11-29',
+    reviewDrift: { at: 123, s: 0 },
+  }
+
+  for (const [field, value] of Object.entries(activity)) {
+    get().reset()
+    localStorage.setItem('moli-progress', JSON.stringify({
+      version: 3, state: { onboarded: false, [field]: value },
+    }))
+    await useApp.persist.rehydrate()
+    assert.equal(get().onboarded, true, field)
+    assert.deepEqual(get()[field], value, field)
+  }
+})
+
 test('wallet IDs are generated and persisted without secure Web Crypto APIs', async (t) => {
   const key = 'moli-wallet-device'
   t.after(() => localStorage.removeItem(key))
@@ -63,6 +122,7 @@ test('old saves keep their XP, streak and name and get the default companion', a
   await useApp.persist.rehydrate()
   assert.equal(get().name, 'Ли')
   assert.equal(get().xp, 45)
+  assert.equal(get().onboarded, true)
   assert.equal(get().streak, 3)
   assert.equal(companionFor(get().companionId), companions[0])
 })
