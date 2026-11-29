@@ -7,6 +7,7 @@ const storage = new Map()
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: {
+    dispatchEvent: () => {},
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
@@ -26,7 +27,7 @@ const vite = await createServer({
 })
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
-const { pull } = await vite.ssrLoadModule('/src/lib/sync.ts')
+const { progressUploadFailed, pull, push, signIn, subscribeProgressUpload } = await vite.ssrLoadModule('/src/lib/sync.ts')
 const { dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
@@ -96,6 +97,30 @@ test('a synced removed companion falls back to the default without losing server
   assert.equal(get().streak, 3)
   assert.equal(get().words['w-g0w'].fsrs.stability, 3)
   assert.equal(get().words['w-g0w'].due, 1795942800000)
+})
+
+test('a rejected progress upload is reported and a successful retry clears it', async (t) => {
+  get().reset()
+  t.after(() => localStorage.removeItem('moli-session'))
+  let rejectUpload = false
+  t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-upload', name: 'Test' })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0 })
+    return rejectUpload
+      ? Response.json({ error: 'snapshot is too large' }, { status: 413 })
+      : Response.json({ updatedAt: 2 })
+  })
+  const statuses = []
+  t.after(subscribeProgressUpload(() => statuses.push(progressUploadFailed())))
+  await signIn('login', 'Test', 'example')
+  get().recordWord('w-g0w', true)
+  rejectUpload = true
+  await assert.rejects(push(), /snapshot is too large/)
+  assert.equal(get().words['w-g0w'].correct, 1)
+  rejectUpload = false
+  await push()
+  assert.deepEqual(statuses, [true, false])
 })
 
 test('the companions have dialogue reactions and both rigged LODs', async () => {

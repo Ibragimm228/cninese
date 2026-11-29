@@ -45,6 +45,21 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let owner = session()?.token
 
 let writes = Promise.resolve()
+let uploadFailed = false
+const uploadListeners = new Set<() => void>()
+
+export const progressUploadFailed = () => uploadFailed
+
+export function subscribeProgressUpload(listener: () => void) {
+  uploadListeners.add(listener)
+  return () => { uploadListeners.delete(listener) }
+}
+
+function setUploadFailed(failed: boolean) {
+  if (failed === uploadFailed) return
+  uploadFailed = failed
+  uploadListeners.forEach((listener) => listener())
+}
 
 function write(operation: () => Promise<void>) {
   const next = writes.then(operation)
@@ -53,7 +68,17 @@ function write(operation: () => Promise<void>) {
 }
 
 export function push(): Promise<void> {
-  return write(() => upload())
+  return write(async () => {
+    const token = owner
+    if (!token || session()?.token !== token) return
+    try {
+      await upload()
+      if (owner === token) setUploadFailed(false)
+    } catch (error) {
+      if (owner === token) setUploadFailed(true)
+      throw error
+    }
+  })
 }
 
 async function upload(retry = true): Promise<void> {
@@ -115,6 +140,7 @@ export async function signOut(): Promise<void> {
     localStorage.removeItem(KEY)
   }
   owner = undefined
+  setUploadFailed(false)
   localStorage.removeItem(BASE)
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()

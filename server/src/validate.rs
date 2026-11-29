@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-pub const MAX_SNAPSHOT_BYTES: usize = 1536 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 3 * 1024 * 1024;
 const MAX_WORDS: usize = 5050;
 const MAX_LESSONS: usize = 1500;
 /// Most XP one day of honest study can bring.
@@ -238,6 +238,21 @@ mod tests {
         assert!(check(&s, &week()).is_ok());
         s["words"]["w-legacy"]["interval"] = json!(1);
         assert_eq!(check(&s, &week()).unwrap_err(), "words: invalid vocabulary progress");
+    }
+
+    #[test]
+    fn full_vocabulary_with_long_review_history_fits_the_snapshot_budget() {
+        let card = json!({
+            "fsrs": {"stability": 22000.89827517, "difficulty": 5.317594723, "elapsed_days": 3200,
+                "scheduled_days": 36500, "learning_steps": 0, "reps": 85000, "lapses": 14000, "state": 2},
+            "due": 6872807148920i64, "lastSeen": 4239853548920i64, "fsrsReviewedAt": 4239853548920i64,
+            "reps": 60000, "interval": 36500, "ease": 2.3587561346579127, "correct": 60000, "wrong": 25000, "lapses": 25000,
+        });
+        let mut s = good();
+        s["words"] = Value::Object((0..5000).map(|i| (format!("w6-ph4-hc7-o09-{i}"), card.clone())).collect());
+        let bytes = s.to_string().len();
+        assert!(bytes > 1536 * 1024 && bytes < MAX_SNAPSHOT_BYTES);
+        assert!(check(&s, &week()).is_ok());
     }
 
     #[test]

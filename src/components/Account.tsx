@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { SESSION_EVENT, session, signIn, signOut, syncAvailable } from '../lib/sync'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { SESSION_EVENT, progressUploadFailed, push, session, signIn, signOut, subscribeProgressUpload, syncAvailable } from '../lib/sync'
 import { Button } from './Button'
 
 const ERRORS: Record<string, string> = {
@@ -16,6 +16,7 @@ export function AccountCard() {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const uploadFailed = useSyncExternalStore(subscribeProgressUpload, progressUploadFailed)
   useEffect(() => {
     const refresh = () => setMe(session())
     window.addEventListener(SESSION_EVENT, refresh)
@@ -41,10 +42,18 @@ export function AccountCard() {
     <section className="mt-8 rounded-3xl border-2 border-paper-3 bg-card p-6" aria-labelledby="account-heading">
       <h2 id="account-heading" className="font-display text-xl font-bold">Аккаунт</h2>
       {me ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-ink-soft"><strong className="text-ink">{me.name}</strong> · прогресс синхронизируется</p>
-          <Button variant="paper" onClick={() => void signOut()}>Выйти</Button>
-        </div>
+        <>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-ink-soft"><strong className="text-ink">{me.name}</strong>{!uploadFailed && ' · прогресс синхронизируется'}</p>
+            <Button variant="paper" onClick={() => void signOut()}>Выйти</Button>
+          </div>
+          {uploadFailed && (
+            <div className="mt-3">
+              <p role="status" className="font-semibold text-wrong-dark">Не удалось отправить прогресс. Он сохранён на этом устройстве.</p>
+              <Button className="mt-2" variant="paper" onClick={() => void push().catch(() => {})}>Повторить синхронизацию</Button>
+            </div>
+          )}
+        </>
       ) : (
         <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={(e) => { e.preventDefault(); void submit('login') }}>
           <input className="rounded-2xl border-2 border-paper-3 bg-paper px-4 py-3" placeholder="Имя" aria-label="Имя" autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} />

@@ -16,7 +16,7 @@ use argon2::{
     Argon2,
 };
 use axum::{
-    extract::{ConnectInfo, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Query, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -266,7 +266,8 @@ async fn main() {
         .route("/api/register", post(register))
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
-        .route("/api/progress", get(get_progress).put(put_progress))
+        .route("/api/progress", get(get_progress).put(put_progress)
+            .layer(DefaultBodyLimit::max(validate::MAX_SNAPSHOT_BYTES + 4096)))
         .route("/api/league", get(league))
         .route("/api/league/weekly", get(motivation::weekly))
         .route("/api/quests", get(motivation::quests))
