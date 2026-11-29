@@ -139,7 +139,7 @@ async fn request(
     headers: HeaderMap,
     Json(c): Json<ResetRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let ip = proxies.client_ip(peer.ip(), &headers)?.to_string();
+    let ip = proxies.resolve_client_ip(peer.ip(), &headers).await?.to_string();
     let now = now_ms();
     let db = db.lock().unwrap();
     login_limit::reserve_operation(&db, ip, "reset", now)?;
@@ -184,7 +184,7 @@ async fn reset(
     headers: HeaderMap,
     Json(c): Json<ResetPassword>,
 ) -> Result<StatusCode, ApiError> {
-    let ip = proxies.client_ip(peer.ip(), &headers)?.to_string();
+    let ip = proxies.resolve_client_ip(peer.ip(), &headers).await?.to_string();
     {
         let db = db.lock().unwrap();
         let now = now_ms();

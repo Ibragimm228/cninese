@@ -3,7 +3,7 @@ services:
     build: ../server
     restart: unless-stopped
     environment:
-      TRUSTED_PROXY: 172.30.187.2
+      TRUSTED_PROXY_HOST: caddy
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -11,8 +11,6 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - sqlite:/data
-    networks:
-      - api
 
   caddy:
     image: caddy:2-alpine
@@ -27,15 +25,6 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks:
-      api:
-        ipv4_address: 172.30.187.2
-
-networks:
-  api:
-    ipam:
-      config:
-        - subnet: 172.30.187.0/24
 
 volumes:
   sqlite:

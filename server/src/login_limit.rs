@@ -7,10 +7,19 @@ const WINDOW_MS: i64 = 15 * 60 * 1000;
 type Key = (String, String);
 
 #[derive(Clone)]
-pub struct TrustedProxies(pub Vec<IpAddr>);
+pub struct TrustedProxies(pub Vec<IpAddr>, pub Option<String>);
 
 impl TrustedProxies {
-    pub fn client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
+    pub async fn resolve_client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
+        let Some(hostname) = &self.1 else { return self.client_ip(peer, headers) };
+        let mut trusted = self.0.clone();
+        if let Ok(addresses) = tokio::net::lookup_host((hostname.as_str(), 80)).await {
+            trusted.extend(addresses.map(|address| address.ip().to_canonical()));
+        }
+        Self(trusted, None).client_ip(peer, headers)
+    }
+
+    fn client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> Result<IpAddr, ApiError> {
         let peer = peer.to_canonical();
         if !self.0.contains(&peer) {
             return Ok(peer);
@@ -84,11 +93,11 @@ mod tests {
         let proxy = "192.0.2.8".parse().unwrap();
         let client = "198.51.100.2".parse::<IpAddr>().unwrap();
         let other = "198.51.100.3".parse().unwrap();
-        let trusted = TrustedProxies(vec![proxy, "192.0.2.9".parse().unwrap()]);
+        let trusted = TrustedProxies(vec![proxy, "192.0.2.9".parse().unwrap()], None);
         let mut headers = HeaderMap::new();
         headers.append("x-forwarded-for", "203.0.113.4, 198.51.100.2".parse().unwrap());
         headers.append("x-forwarded-for", "192.0.2.9".parse().unwrap());
-        assert!(matches!(TrustedProxies(vec![]).client_ip(proxy, &headers), Ok(ip) if ip == proxy));
+        assert!(matches!(TrustedProxies(vec![], None).client_ip(proxy, &headers), Ok(ip) if ip == proxy));
         assert!(matches!(trusted.client_ip(other, &headers), Ok(ip) if ip == other));
         assert!(matches!(trusted.client_ip(proxy, &HeaderMap::new()), Err(ApiError(StatusCode::BAD_REQUEST, _))));
         let Ok(forwarded) = trusted.client_ip(proxy, &headers) else { panic!("expected a client") };
@@ -103,6 +112,17 @@ mod tests {
         headers.insert("x-forwarded-for", "198.51.100.3".parse().unwrap());
         let Ok(forwarded_other) = trusted.client_ip(proxy, &headers) else { panic!("expected a client") };
         assert!(reserve(&db, &key(forwarded_other), 1).is_ok());
+    }
+
+    #[tokio::test]
+    async fn resolves_a_trusted_service_name_without_trusting_other_peers() {
+        let proxy = "127.0.0.1".parse().unwrap();
+        let client: IpAddr = "198.51.100.2".parse().unwrap();
+        let trust = TrustedProxies(vec![], Some("localhost".into()));
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.4, 198.51.100.2".parse().unwrap());
+        assert_eq!(trust.resolve_client_ip(proxy, &headers).await.unwrap(), client);
+        assert_eq!(trust.resolve_client_ip(client, &headers).await.unwrap(), client);
     }
 
     #[test]

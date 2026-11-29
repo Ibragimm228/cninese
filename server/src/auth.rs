@@ -177,7 +177,7 @@ async fn register(
     headers: HeaderMap,
     Json(c): Json<Registration>,
 ) -> Result<Json<Session>, ApiError> {
-    let ip = proxies.client_ip(peer.ip(), &headers)?.to_string();
+    let ip = proxies.resolve_client_ip(peer.ip(), &headers).await?.to_string();
     login_limit::reserve_operation(&db.lock().unwrap(), ip, "register", now_ms())?;
     let name = c.name.as_deref().unwrap_or("Ученик").trim().to_owned();
     if !(1..=24).contains(&name.chars().count()) || name.chars().any(char::is_control) {
@@ -220,7 +220,7 @@ async fn login(
     if !valid_password(&c.password) {
         return Err(login_error());
     }
-    let key = (proxies.client_ip(peer.ip(), &headers)?.to_string(), email);
+    let key = (proxies.resolve_client_ip(peer.ip(), &headers).await?.to_string(), email);
     let user = {
         let db = db.lock().unwrap();
         login_limit::reserve(&db, &key, now_ms())?;
@@ -269,7 +269,7 @@ async fn upgrade_legacy(
         return Err(password_error());
     }
     let key = (
-        proxies.client_ip(peer.ip(), &headers)?.to_string(),
+        proxies.resolve_client_ip(peer.ip(), &headers).await?.to_string(),
         format!("legacy:{}", name.to_ascii_lowercase()),
     );
     let user = {
@@ -320,7 +320,7 @@ mod tests {
     }
 
     fn proxies() -> Extension<TrustedProxies> {
-        Extension(TrustedProxies(vec![]))
+        Extension(TrustedProxies(vec![], None))
     }
 
     #[tokio::test]

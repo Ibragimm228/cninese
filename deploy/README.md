@@ -2,7 +2,7 @@
 
 1. On a Docker host with Compose v2, point the DNS record for `api.chinesee.mom` at the host and allow inbound TCP 80/443 (UDP 443 is optional for HTTP/3). Caddy provisions and renews HTTPS automatically. Only Caddy publishes ports.
 2. From `deploy/`, run `docker compose up -d --build`, then `curl --fail https://api.chinesee.mom/api/health`. SQLite lives at `/data/moli.db` in the `sqlite` volume. Run one server instance and back up the database before upgrades. Do not delete the volume when taking the stack down.
-3. Build the frontend with `VITE_API_URL=https://api.chinesee.mom`. Browser CORS accepts only `https://chinesee.mom`, `https://www.chinesee.mom`, and HTTPS hosts under `*.vercel.app`. The backend trusts forwarded client IPs only from Caddy's fixed Compose address. If you change the Compose subnet, update both Caddy's address and `TRUSTED_PROXY`.
+3. Build the frontend with `VITE_API_URL=https://api.chinesee.mom`. Browser CORS accepts only `https://chinesee.mom`, `https://www.chinesee.mom`, and HTTPS hosts under `*.vercel.app`. The backend trusts forwarding only from the `caddy` service on this Compose network; no fixed IP is needed.
 
 Existing username accounts keep their progress and can choose **«Раньше входили по имени?»** in Profile to set an email and an 8-character-or-longer password. Sessions expire after 30 days. Use **«Выйти на всех устройствах»** in Profile to revoke all sessions.
 

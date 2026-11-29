@@ -23,7 +23,8 @@ is limited separately by client IP. Sessions expire after 30 days;
 `POST /api/logout-all` revokes every session for the authenticated account.
 By default the server uses the TCP peer IP and ignores
 `X-Forwarded-For`. Behind a reverse proxy, set `TRUSTED_PROXY` to the proxy's
-IP (or a comma-separated list of proxy IPs). Each trusted proxy must append its
+IP (or a comma-separated list of proxy IPs), or set `TRUSTED_PROXY_HOST` to a
+trusted service name on a private network. Each trusted proxy must append its
 peer IP to `X-Forwarded-For` or overwrite the header with the verified client IP.
 The server reads the chain from right to left and uses the first untrusted IP.
 

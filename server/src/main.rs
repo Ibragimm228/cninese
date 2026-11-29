@@ -243,7 +243,7 @@ async fn main() {
         .route("/api/quests", get(motivation::quests))
         .route("/api/chest/claim", post(motivation::chest))
         .route("/api/exam", get(exam::history).post(exam::record))
-        .layer(Extension(login_limit::TrustedProxies(trusted_proxies)))
+        .layer(Extension(login_limit::TrustedProxies(trusted_proxies, std::env::var("TRUSTED_PROXY_HOST").ok().filter(|host| !host.trim().is_empty()))))
         .layer(RequestBodyLimitLayer::new(validate::MAX_SNAPSHOT_BYTES + 4096))
         .layer(CorsLayer::new().allow_origin(AllowOrigin::predicate(|origin, _| allowed_origin(origin))).allow_methods([Method::GET, Method::POST, Method::PUT]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
         .with_state(Arc::new(Mutex::new(conn)));
