@@ -1,0 +1,3 @@
+api.chinesee.mom {
+	reverse_proxy server:8787
+}

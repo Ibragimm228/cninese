@@ -17,12 +17,18 @@ The C++ pitch tracker lives in `native/pitch.cpp`; `native/build.sh` rebuilds `p
 `POST /api/exam` records a client-scored mock exam (`{"level":3,"score":180}`).
 `GET /api/exam` returns the signed-in user's latest 100 results, newest first.
 Both require a bearer token. Levels 1 and 2 accept 0–200; levels 3–6 accept 0–300.
-Login limits attempts by client IP and username; a successful login clears that
-pair's counter. By default the server uses the TCP peer IP and ignores
+Login accepts an email and a password (8–128 characters). It limits attempts by
+client IP and email; a successful login clears that pair's counter. Registration
+is limited separately by client IP. Sessions expire after 30 days;
+`POST /api/logout-all` revokes every session for the authenticated account.
+By default the server uses the TCP peer IP and ignores
 `X-Forwarded-For`. Behind a reverse proxy, set `TRUSTED_PROXY` to the proxy's
 IP (or a comma-separated list of proxy IPs). Each trusted proxy must append its
 peer IP to `X-Forwarded-For` or overwrite the header with the verified client IP.
 The server reads the chain from right to left and uses the first untrusted IP.
+
+See [deploy/README.md](../deploy/README.md) for supported browser origins,
+legacy account upgrades, and optional SMTP password resets.
 
 ## Motivation API
 

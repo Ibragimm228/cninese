@@ -42,6 +42,14 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
 }
 
 pub fn reserve(db: &Connection, key: &Key, now: i64) -> Result<(), ApiError> {
+    record(db, key, now, 5, Some(30), "too many login attempts; try again later")
+}
+
+pub fn reserve_operation(db: &Connection, ip: String, scope: &'static str, now: i64) -> Result<(), ApiError> {
+    record(db, &(ip, format!(":{scope}")), now, 5, None, "too many requests; try again later")
+}
+
+fn record(db: &Connection, key: &Key, now: i64, limit: i64, ip_limit: Option<i64>, message: &str) -> Result<(), ApiError> {
     // Reserve before verifying so concurrent requests cannot bypass the limit.
     let tx = db.unchecked_transaction()?;
     tx.execute("DELETE FROM login_attempts WHERE attempted_at <= ?1", [now - WINDOW_MS])?;
@@ -50,9 +58,12 @@ pub fn reserve(db: &Connection, key: &Key, now: i64) -> Result<(), ApiError> {
         params![key.0, key.1],
         |row| row.get(0),
     )?;
-    if count >= 5 {
+    let ip_count: i64 = if ip_limit.is_some() {
+        tx.query_row("SELECT count(*) FROM login_attempts WHERE ip = ?1 AND substr(name, 1, 1) <> ':'", [&key.0], |row| row.get(0))?
+    } else { 0 };
+    if count >= limit || ip_limit.is_some_and(|limit| ip_count >= limit) {
         tx.commit()?;
-        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many login attempts; try again later".into()));
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, message.into()));
     }
     tx.execute("INSERT INTO login_attempts VALUES (?1, ?2, ?3)", params![key.0, key.1, now])?;
     tx.commit()?;

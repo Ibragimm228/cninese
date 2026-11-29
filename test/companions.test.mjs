@@ -27,7 +27,7 @@ const vite = await createServer({
 })
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
-const { claimChest, progressUploadFailed, pull, push, signIn, subscribeProgressUpload } = await vite.ssrLoadModule('/src/lib/sync.ts')
+const { claimChest, passwordResetAvailable, progressUploadFailed, pull, push, requestPasswordReset, resetPassword, session, signIn, signOut, subscribeProgressUpload, upgradeLegacyAccount } = await vite.ssrLoadModule('/src/lib/sync.ts')
 const { addDays, dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
@@ -426,6 +426,58 @@ test('saving unchanged preferences does not change state or claim a newer edit',
   get().setCompanion('anya')
   get().finishOnboarding('Student', 40, 2)
   assert.equal(get(), before)
+})
+
+test('account requests send email credentials, migrate legacy logins and require a successful all-device logout', async (t) => {
+  get().reset()
+  get().setName('Display name')
+  t.after(() => localStorage.removeItem('moli-session'))
+  let logoutUnavailable = true
+  let mailEnabled = false
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body, headers } = {}) => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    const payload = body && JSON.parse(body)
+    if (path === '/api/register') {
+      assert.deepEqual(payload, { email: 'User@Example.com', password: 'new-password', name: 'Display name' })
+      assert.equal(headers.Authorization, undefined)
+      return Response.json({ token: 'registered', name: 'Display name' })
+    }
+    if (path === '/api/upgrade-legacy') {
+      assert.deepEqual(payload, { name: 'OldName', password: 'oldpwd', email: 'legacy@example.com', newPassword: 'new-password' })
+      assert.equal(headers.Authorization, undefined)
+      return Response.json({ token: 'legacy', name: 'OldName' })
+    }
+    if (path === '/api/auth/options') return Response.json({ passwordReset: mailEnabled })
+    if (path === '/api/password-reset/request') {
+      assert.deepEqual(payload, { email: 'legacy@example.com' })
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/api/password-reset/finish') {
+      assert.deepEqual(payload, { token: 'ab'.repeat(32), password: 'reset-password' })
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/api/logout-all') {
+      assert.equal(headers.Authorization, 'Bearer legacy')
+      return logoutUnavailable ? new Response(null, { status: 503 }) : new Response(null, { status: 204 })
+    }
+    assert.equal(path, '/api/progress')
+    return method === 'PUT' ? Response.json({ updatedAt: 1 }) : Response.json({ state: null, updatedAt: 0 })
+  })
+  assert.equal(await passwordResetAvailable(), false)
+  mailEnabled = true
+  assert.equal(await passwordResetAvailable(), true)
+  await signIn('register', 'User@Example.com', 'new-password')
+  await upgradeLegacyAccount('OldName', 'oldpwd', 'legacy@example.com', 'new-password')
+  await requestPasswordReset('legacy@example.com')
+  await resetPassword('ab'.repeat(32), 'reset-password')
+  await assert.rejects(signOut(true), /HTTP 503/)
+  assert.equal(session().token, 'legacy')
+  logoutUnavailable = false
+  await signOut(true)
+  assert.equal(session(), null)
+  assert.equal(paths.filter((path) => path === '/api/logout-all').length, 2)
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {

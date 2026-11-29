@@ -17,6 +17,7 @@ const Tones = lazy(() => import('./pages/Tones'))
 const Exam = lazy(() => import('./pages/Exam'))
 const League = lazy(() => import('./pages/League'))
 const Profile = lazy(() => import('./pages/Profile'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
 const Stats = lazy(() => import('./pages/Stats'))
 const LessonRoute = lazy(() => import('./pages/Lesson').then((m) => ({ default: m.LessonRoute })))
 const PracticeRoute = lazy(() => import('./pages/Lesson').then((m) => ({ default: m.PracticeRoute })))
@@ -76,6 +77,7 @@ function AppRoutes() {
     <Suspense fallback={<Loader />}>
       <Routes>
         <Route path="/" element={onboarded ? <Navigate to="/learn" replace /> : <Welcome />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route element={onboarded ? <Outlet /> : <Navigate to="/" replace />}>
           <Route path="/lesson/:id" element={<LessonRoute />} />
           <Route path="/practice/:mode" element={<PracticeRoute />} />

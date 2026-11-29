@@ -102,7 +102,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        conn.execute("INSERT INTO users VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
+        conn.execute("INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
         let token = crate::open_session(&conn, 1).unwrap();
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).unwrap());
@@ -128,7 +128,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        conn.execute("INSERT INTO users VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
+        conn.execute("INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
         let headers = |id| {
             let token = crate::open_session(&conn, id).unwrap();
             let mut headers = HeaderMap::new();
@@ -154,7 +154,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::migrate(&conn).unwrap();
         conn.execute_batch(
-            "INSERT INTO users VALUES (1, 'one', '', 0);
+            "INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0);
              CREATE TABLE exam_results (
                  id INTEGER PRIMARY KEY,
                  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

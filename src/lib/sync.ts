@@ -27,13 +27,20 @@ export function session(): Session | null {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const s = session()
+async function call<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  const s = authenticated ? session() : null
   const res = await fetch(`${API}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(s ? { Authorization: `Bearer ${s.token}` } : {}) },
   })
-  if (res.status === 401 && s && !path.startsWith('/api/login')) localStorage.removeItem(KEY)
+  if (res.status === 401 && s && session()?.token === s.token) {
+    localStorage.removeItem(KEY)
+    owner = undefined
+    syncBase = 0
+    accountPreferencesPending = false
+    setUploadFailed(false)
+    window.dispatchEvent(new Event(SESSION_EVENT))
+  }
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -213,23 +220,50 @@ export async function pull(): Promise<void> {
   }
 }
 
-export async function signIn(mode: 'login' | 'register', name: string, password: string): Promise<Session> {
-  const s = await call<Session>(`/api/${mode}`, { method: 'POST', body: JSON.stringify({ name, password }) })
+async function authenticate(path: string, credentials: Record<string, string>, existingAccount: boolean): Promise<Session> {
+  const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0
-  accountPreferencesPending = mode === 'login'
-  await pull()
+  accountPreferencesPending = existingAccount
   window.dispatchEvent(new Event(SESSION_EVENT))
+  await pull().catch(() => { if (owner === s.token) setUploadFailed(true) })
   return s
 }
 
-export async function signOut(): Promise<void> {
+export function signIn(mode: 'login' | 'register', email: string, password: string): Promise<Session> {
+  return authenticate(`/api/${mode}`, { email, password, ...(mode === 'register' ? { name: useApp.getState().name } : {}) }, mode === 'login')
+}
+
+export function upgradeLegacyAccount(name: string, password: string, email: string, newPassword: string): Promise<Session> {
+  return authenticate('/api/upgrade-legacy', { name, password, email, newPassword }, true)
+}
+
+export async function passwordResetAvailable(): Promise<boolean> {
+  if (!API) return false
+  const options = await call<{ passwordReset: boolean }>('/api/auth/options', {}, false)
+  return options.passwordReset
+}
+
+export function requestPasswordReset(email: string): Promise<void> {
+  return call('/api/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) }, false)
+}
+
+export function resetPassword(token: string, password: string): Promise<void> {
+  return call('/api/password-reset/finish', { method: 'POST', body: JSON.stringify({ token, password }) }, false)
+}
+
+export async function signOut(allDevices = false): Promise<void> {
   clearTimeout(timer)
+  const token = session()?.token
   // save what has not been uploaded yet, because the local copy is cleared below
   await push().catch(() => {})
-  if (session()?.token === owner) {
-    await call('/api/logout', { method: 'POST' }).catch(() => {})
+  if (allDevices && (!token || token !== session()?.token)) throw new Error('session expired')
+  if (token && session()?.token === token) {
+    const logout = call(allDevices ? '/api/logout-all' : '/api/logout', { method: 'POST' })
+    if (allDevices) await logout
+    else await logout.catch(() => {})
+    if (session()?.token && session()?.token !== token) return
     localStorage.removeItem(KEY)
   }
   owner = undefined
