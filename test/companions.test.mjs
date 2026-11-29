@@ -32,6 +32,7 @@ const { addDays, dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
+const { comparePreferences } = await vite.ssrLoadModule('/src/lib/preferences.ts')
 const get = useApp.getState
 
 test('onboarding is required on first visit and completion persists all setup choices', async () => {
@@ -403,6 +404,28 @@ test('sign-in uses the existing account’s preferences instead of the guest onb
   assert.equal(get().xp, 50)
   assert.equal(uploads.length, 0)
   for (const [key, value] of Object.entries(prefs)) assert.equal(get()[key], value, key)
+})
+
+test('the latest preference edit wins regardless of how many edits each device made', () => {
+  const earlier = { prefsAt: 10, prefsRev: 9, prefsDeviceId: 'b' }
+  const later = { prefsAt: 20, prefsRev: 1, prefsDeviceId: 'a' }
+  assert.ok(comparePreferences(later, earlier) > 0)
+  assert.ok(comparePreferences({ ...earlier, prefsAt: 20 }, later) > 0)
+})
+
+test('saving unchanged preferences does not change state or claim a newer edit', () => {
+  get().reset()
+  get().finishOnboarding('Student', 40, 2)
+  get().setTheme('void')
+  get().setCompanion('anya')
+  const before = get()
+  get().setName(' Student ')
+  get().setDailyGoal(40)
+  get().setHskLevel(2)
+  get().setTheme('void')
+  get().setCompanion('anya')
+  get().finishOnboarding('Student', 40, 2)
+  assert.equal(get(), before)
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {

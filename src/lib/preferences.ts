@@ -30,7 +30,7 @@ function preferencesDeviceId() {
 }
 
 export function advancePreferences(prefs: PreferenceVersion): PreferenceVersion {
-  return { prefsRev: prefs.prefsRev + 1, prefsAt: Date.now(), prefsDeviceId: preferencesDeviceId() }
+  return { prefsRev: prefs.prefsRev + 1, prefsAt: Math.max(Date.now(), prefs.prefsAt + 1), prefsDeviceId: preferencesDeviceId() }
 }
 
 export function readPreferences(state: Partial<Preferences>): Preferences {
@@ -47,6 +47,6 @@ export function readPreferences(state: Partial<Preferences>): Preferences {
 }
 
 export function comparePreferences(a: PreferenceVersion, b: PreferenceVersion) {
-  return a.prefsRev - b.prefsRev || a.prefsAt - b.prefsAt ||
+  return a.prefsAt - b.prefsAt ||
     (a.prefsDeviceId < b.prefsDeviceId ? -1 : Number(a.prefsDeviceId > b.prefsDeviceId))
 }

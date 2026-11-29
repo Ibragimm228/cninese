@@ -138,18 +138,28 @@ export function hasCompletedOnboarding(s: Partial<AppState>) {
       .some((records) => Object.keys(records ?? {}).length > 0)
 }
 
+function preferenceSetters(set: (state: Partial<AppState>) => void, get: () => AppState): Pick<Actions, 'setName' | 'finishOnboarding' | 'setHskLevel' | 'setDailyGoal' | 'setCompanion' | 'setTheme'> {
+  const update = (prefs: Partial<Pick<AppState, 'name' | 'dailyGoal' | 'hskLevel' | 'companionId' | 'theme'>>, finish = false) => {
+    const current = get()
+    const changed = (Object.keys(prefs) as (keyof typeof prefs)[]).some((key) => prefs[key] !== current[key])
+    if (changed) set({ ...prefs, ...advancePreferences(current), ...(finish && { onboarded: true }) })
+    else if (finish && !current.onboarded) set({ onboarded: true })
+  }
+  return {
+    setName: (name) => update({ name: name.trim() || initial.name }),
+    finishOnboarding: (name, dailyGoal, hskLevel) => update({ name: name.trim() || initial.name, dailyGoal, hskLevel }, true),
+    setHskLevel: (hskLevel) => update({ hskLevel }),
+    setDailyGoal: (dailyGoal) => update({ dailyGoal }),
+    setCompanion: (companionId) => update({ companionId }),
+    setTheme: (theme) => update({ theme }),
+  }
+}
+
 export const useApp = create<AppState & Actions>()(
   persist(
     (set, get) => ({
       ...initial,
-      setName: (name) => set((st) => ({ name: name.trim() || initial.name, ...advancePreferences(st) })),
-      finishOnboarding: (name, goal, level) => set((st) => ({
-        name: name.trim() || initial.name, onboarded: true, dailyGoal: goal, hskLevel: level, ...advancePreferences(st),
-      })),
-      setHskLevel: (hskLevel) => set((st) => ({ hskLevel, ...advancePreferences(st) })),
-      setDailyGoal: (dailyGoal) => set((st) => ({ dailyGoal, ...advancePreferences(st) })),
-      setCompanion: (companionId) => set((st) => ({ companionId, ...advancePreferences(st) })),
-      setTheme: (theme) => set((st) => ({ theme, ...advancePreferences(st) })),
+      ...preferenceSetters(set, get),
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       addReviewWord: (wordId) =>
         set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
