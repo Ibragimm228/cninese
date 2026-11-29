@@ -132,7 +132,13 @@ fn claimed(db: &Connection, user: i64, day: &str) -> rusqlite::Result<bool> {
     )
 }
 
-pub fn restore_chest_rewards(db: &Connection, user: i64, state: &mut Value) -> Result<i64, ApiError> {
+fn advance_wallet(state: &mut Value, now: i64) {
+    state["walletRev"] = json!(state["walletRev"].as_u64().unwrap_or(0).saturating_add(1));
+    state["walletAt"] = json!(now);
+    state["walletDeviceId"] = json!("server");
+}
+
+pub fn restore_chest_rewards(db: &Connection, user: i64, state: &mut Value, now: i64) -> Result<i64, ApiError> {
     let (last_receipt, last_day, missing): (Option<i64>, Option<String>, i64) = db.query_row(
         "SELECT max(claimed_at), max(day), count(*) FILTER (WHERE claimed_at > coalesce(
              (SELECT max(claimed_at) FROM chest_claims WHERE user_id = ?1
@@ -144,10 +150,13 @@ pub fn restore_chest_rewards(db: &Connection, user: i64, state: &mut Value) -> R
     if let Some(receipt) = last_receipt {
         let bonus = missing * CHEST_GEMS;
         let gems = state["gems"].as_i64().unwrap_or(0);
+        let day = last_day.filter(|day| day.as_str() > state["chestDay"].as_str().unwrap_or(""));
+        if bonus != 0 || day.is_some() || state["chestReceipt"].as_i64() != Some(receipt) {
+            advance_wallet(state, now);
+        }
         state["gems"] = json!(gems.saturating_add(bonus));
         state["chestReceipt"] = json!(receipt);
-        state["economyUpdatedAt"] = json!(receipt.max(state["economyUpdatedAt"].as_i64().unwrap_or(0)));
-        if let Some(day) = last_day.filter(|day| day.as_str() > state["chestDay"].as_str().unwrap_or("")) {
+        if let Some(day) = day {
             state["chestDay"] = json!(day);
         }
         return Ok(bonus);
@@ -170,6 +179,7 @@ pub async fn quests(State(db): State<Db>, headers: HeaderMap, Query(time): Query
 pub struct Claim {
     day: String,
     offset: i32,
+    base: Option<i64>,
 }
 
 pub async fn chest(State(db): State<Db>, headers: HeaderMap, Json(claim): Json<Claim>) -> Result<Json<Value>, ApiError> {
@@ -186,6 +196,9 @@ fn claim_reward(db: &mut Connection, user: i64, claim: Claim, now: i64) -> Resul
         return Err(ApiError(StatusCode::CONFLICT, "chest already opened".into()));
     }
     let (mut state, updated_at) = load_progress(&tx, user)?;
+    if claim.base.is_some_and(|base| base != updated_at) {
+        return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));
+    }
     if state["chestDay"].as_str() == Some(&day) {
         return Err(ApiError(StatusCode::CONFLICT, "chest already opened".into()));
     }
@@ -198,12 +211,14 @@ fn claim_reward(db: &mut Connection, user: i64, claim: Claim, now: i64) -> Resul
     state["chestDay"] = json!(day);
     let version = now.max(updated_at + 1);
     state["chestReceipt"] = json!(version);
-    let economy_updated_at = version.max(state["economyUpdatedAt"].as_i64().unwrap_or(0).saturating_add(1));
-    state["economyUpdatedAt"] = json!(economy_updated_at);
+    advance_wallet(&mut state, now);
     tx.execute("INSERT INTO chest_claims (user_id, day, claimed_at) VALUES (?1, ?2, ?3)", params![user, day, version])?;
     tx.execute("UPDATE progress SET state = ?1, updated_at = ?2 WHERE user_id = ?3", params![state.to_string(), version, user])?;
     tx.commit()?;
-    Ok(json!({ "day": day, "gems": gems, "reward": CHEST_GEMS, "updatedAt": version, "economyUpdatedAt": economy_updated_at }))
+    Ok(json!({
+        "day": day, "gems": gems, "reward": CHEST_GEMS, "updatedAt": version,
+        "walletRev": state["walletRev"], "walletAt": state["walletAt"], "walletDeviceId": state["walletDeviceId"],
+    }))
 }
 
 #[cfg(test)]
@@ -284,8 +299,8 @@ mod tests {
     fn chest_checks_date_and_activity_and_pays_once_in_one_transaction() {
         let mut db = database();
         let now: i64 = db.query_row("SELECT unixepoch('2026-11-23 23:30') * 1000", [], |r| r.get(0)).unwrap();
-        let claim = || Claim { day: "2026-11-24".into(), offset: 120 };
-        let past = Claim { day: "2026-11-23".into(), offset: 120 };
+        let claim = || Claim { day: "2026-11-24".into(), offset: 120, base: Some(now) };
+        let past = Claim { day: "2026-11-23".into(), offset: 120, base: None };
         assert_eq!(claim_reward(&mut db, 1, past, now).err().unwrap().0, StatusCode::BAD_REQUEST);
         assert!(local_day(&db, now, 999).is_err());
         let save = |db: &Connection, xp, last_at| {
@@ -300,27 +315,33 @@ mod tests {
         save(&db, 30, now + 1);
         assert_eq!(claim_reward(&mut db, 1, claim(), now).err().unwrap().0, StatusCode::UNPROCESSABLE_ENTITY);
         save(&db, 30, now);
+        let stale = Claim { base: Some(now - 1), ..claim() };
+        assert_eq!(claim_reward(&mut db, 1, stale, now).err().unwrap().0, StatusCode::CONFLICT);
         let result = claim_reward(&mut db, 1, claim(), now).ok().unwrap();
         assert_eq!(result["gems"], 540);
         assert_eq!(result["updatedAt"], now + 1);
-        assert_eq!(result["economyUpdatedAt"], now + 1);
+        assert_eq!(result["walletRev"], 1);
+        assert_eq!(result["walletAt"], now);
+        assert_eq!(result["walletDeviceId"], "server");
         assert_eq!(claim_reward(&mut db, 1, claim(), now).err().unwrap().0, StatusCode::CONFLICT);
         let (saved, _) = load_progress(&db, 1).ok().unwrap();
         assert_eq!(saved["gems"], 540);
-        assert_eq!(saved["economyUpdatedAt"], now + 1);
+        assert_eq!(saved["walletRev"], 1);
         assert_eq!(saved["chestDay"], "2026-11-24");
         let mut more_xp = json!({ "xp": 60, "gems": 520 });
-        assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(40));
+        assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp, now).ok(), Some(40));
         assert_eq!(more_xp["gems"], 560);
         assert_eq!(more_xp["chestReceipt"], now + 1);
         assert_eq!(more_xp["chestDay"], "2026-11-24");
         more_xp["gems"] = json!(360);
-        more_xp["economyUpdatedAt"] = json!(now + 10);
-        assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp).ok(), Some(0));
+        more_xp["walletRev"] = json!(2);
+        more_xp["walletAt"] = json!(now + 10);
+        assert_eq!(restore_chest_rewards(&db, 1, &mut more_xp, now + 20).ok(), Some(0));
         assert_eq!(more_xp["gems"], 360);
-        assert_eq!(more_xp["economyUpdatedAt"], now + 10);
+        assert_eq!(more_xp["walletRev"], 2);
+        assert_eq!(more_xp["walletAt"], now + 10);
         let mut old_client = json!({ "gems": 540, "chestDay": "2026-11-24" });
-        assert_eq!(restore_chest_rewards(&db, 1, &mut old_client).ok(), Some(0));
+        assert_eq!(restore_chest_rewards(&db, 1, &mut old_client, now).ok(), Some(0));
         assert_eq!(old_client["chestReceipt"], now + 1);
     }
 }

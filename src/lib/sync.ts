@@ -3,6 +3,7 @@ import type { HskLevel } from '../data/types'
 import { dayKey } from './date'
 import { migrateWords } from './srs'
 import { useApp, type AppState } from './store'
+import { advanceWallet, compareWallet, readWallet, walletVersion, type WalletVersion } from './wallet'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 const KEY = 'moli-session'
@@ -39,7 +40,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const snapshot = () => JSON.parse(JSON.stringify(useApp.getState())) as Record<string, unknown>
-type SavedProgress = { state: Partial<AppState> | null; updatedAt: number }
+type SavedProgress = { state: (Partial<AppState> & { economyUpdatedAt?: number }) | null; updatedAt: number }
 
 function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | undefined, combine: (a: T, b: T) => T) {
   const merged = { ...local }
@@ -51,19 +52,13 @@ function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | u
 
 const latestDay = (a: string | null, b?: string | null) => b && b > (a ?? '') ? b : a
 
-function economyVersion(state: Partial<AppState>) {
-  return Math.max(state.economyUpdatedAt ?? 0, state.chestReceipt ?? 0, Date.parse(state.chestDay ?? '') || 0)
-}
-
-function mergeProgress(local: AppState, remote: Partial<AppState>): Partial<AppState> {
+function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state']>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
   const remoteStreak = remote.lastActiveDay === lastActiveDay ? remote.streak ?? 0 : 0
   const accuracy = <T extends { total: number }>(a: T, b: T) => b.total > a.total ? b : a
-  const localEconomy = economyVersion(local)
-  const remoteEconomy = economyVersion(remote)
-  const economy = remoteEconomy > 0 && remoteEconomy >= localEconomy ? remote : local
-  const hearts = (remote.heartsUpdatedAt ?? 0) > local.heartsUpdatedAt ? remote : local
+  const localWallet = readWallet(local)
+  const remoteWallet = readWallet(remote)
   return {
     words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
       ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
@@ -83,16 +78,23 @@ function mergeProgress(local: AppState, remote: Partial<AppState>): Partial<AppS
     stats: { ...local.stats, ...mergeRecords(local.stats, remote.stats, Math.max) },
     toneAccuracy: mergeRecords(local.toneAccuracy, remote.toneAccuracy, accuracy),
     characterAccuracy: mergeRecords(local.characterAccuracy, remote.characterAccuracy, accuracy),
-    gems: economy.gems ?? local.gems,
-    freezes: economy.freezes ?? local.freezes,
-    chestDay: economy.chestDay === undefined ? local.chestDay : economy.chestDay,
-    chestReceipt: economy.chestReceipt === undefined ? local.chestReceipt : economy.chestReceipt,
-    economyUpdatedAt: Math.max(localEconomy, remoteEconomy),
-    hearts: hearts.hearts ?? local.hearts,
-    heartsUpdatedAt: hearts.heartsUpdatedAt ?? local.heartsUpdatedAt,
+    ...(compareWallet(remoteWallet, localWallet) > 0 ? remoteWallet : localWallet),
   }
 }
 
+type ChestUpdate = Partial<WalletVersion> & { chestDay?: string | null; chestReceipt?: number | null; chestBonus?: number }
+
+function reconcileChest(current: AppState, sent: WalletVersion, update: ChestUpdate) {
+  const chestDay = latestDay(current.chestDay, update.chestDay)
+  const chestReceipt = update.chestReceipt ?? current.chestReceipt
+  const bonus = update.chestBonus ?? 0
+  if (!bonus && chestDay === current.chestDay && chestReceipt === current.chestReceipt) return
+  const received = readWallet(update)
+  const version = compareWallet(current, sent) === 0 && compareWallet(received, current) > 0
+    ? walletVersion(received)
+    : advanceWallet({ ...current, walletRev: Math.max(current.walletRev, received.walletRev) })
+  return { gems: current.gems + bonus, chestDay, chestReceipt, ...version }
+}
 let timer: ReturnType<typeof setTimeout> | undefined
 /** Whose progress this tab holds; another tab may have signed in as someone else since. */
 let owner = session()?.token
@@ -148,19 +150,14 @@ async function upload(): Promise<void> {
   if (!API || !token || session()?.token !== token) return
   let base = Number(localStorage.getItem(BASE) ?? 0)
   for (let attempt = 0; attempt < 3; attempt++) {
+    const sent = walletVersion(useApp.getState())
     const body = { state: snapshot(), offset: timezoneOffset(), base }
     try {
-      const { updatedAt, chestBonus = 0, chestReceipt = null, chestDay, economyUpdatedAt } = await call<{
-        updatedAt: number; chestBonus?: number; chestReceipt?: number | null; chestDay?: string | null; economyUpdatedAt?: number | null
-      }>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
+      const result = await call<{ updatedAt: number } & ChestUpdate>('/api/progress', { method: 'PUT', body: JSON.stringify(body) })
       if (session()?.token !== token) return
-      localStorage.setItem(BASE, String(updatedAt))
-      const current = useApp.getState()
-      const latestChestDay = latestDay(current.chestDay, chestDay)
-      const economyVersion = Math.max(current.economyUpdatedAt, economyUpdatedAt ?? chestReceipt ?? 0)
-      if (chestBonus || chestReceipt !== current.chestReceipt || latestChestDay !== current.chestDay || economyVersion !== current.economyUpdatedAt) {
-        applyUploadState({ gems: current.gems + chestBonus, chestReceipt, chestDay: latestChestDay, economyUpdatedAt: economyVersion })
-      }
+      localStorage.setItem(BASE, String(result.updatedAt))
+      const chest = reconcileChest(useApp.getState(), sent, result)
+      if (chest) applyUploadState(chest)
       setUploadFailed(false)
       return
     } catch (e) {
@@ -183,12 +180,12 @@ export async function pull(): Promise<void> {
   const current = useApp.getState()
   localStorage.setItem(BASE, String(updatedAt))
   if (state && (state.xp ?? 0) >= current.xp) {
+    const { economyUpdatedAt, ...progress } = state
     useApp.setState({
-      ...state,
+      ...progress,
       words: state.words ? migrateWords(state.words) : current.words,
       reviewDrift: state.reviewDrift ?? null,
-      chestReceipt: typeof state.chestReceipt === 'number' ? state.chestReceipt : null,
-      economyUpdatedAt: economyVersion(state),
+      ...readWallet({ ...state, economyUpdatedAt }),
       theme: current.theme,
       companionId: companionFor(state.companionId ?? current.companionId).id,
     })
@@ -240,21 +237,19 @@ export function claimChest(): Promise<void> {
     if (!token || session()?.token !== token) throw new Error('session changed')
     await upload()
     if (session()?.token !== token) throw new Error('session changed')
-    const walletVersion = useApp.getState().economyUpdatedAt
-    const { day, gems, reward, updatedAt, economyUpdatedAt } = await call<{
-      day: string; gems: number; reward: number; updatedAt: number; economyUpdatedAt?: number
-    }>('/api/chest/claim', {
+    const sent = walletVersion(useApp.getState())
+    const { day, gems, reward, updatedAt, ...version } = await call<{
+      day: string; gems: number; reward: number; updatedAt: number
+    } & Partial<WalletVersion>>('/api/chest/claim', {
       method: 'POST',
-      body: JSON.stringify({ day: dayKey(), offset: timezoneOffset() }),
+      body: JSON.stringify({ day: dayKey(), offset: timezoneOffset(), base: Number(localStorage.getItem(BASE) ?? 0) }),
     })
     if (session()?.token !== token) throw new Error('session changed')
     localStorage.setItem(BASE, String(updatedAt))
-    useApp.setState((current) => ({
-      chestDay: latestDay(current.chestDay, day),
-      chestReceipt: updatedAt,
-      gems: current.economyUpdatedAt === walletVersion ? gems : current.gems + reward,
-      economyUpdatedAt: Math.max(current.economyUpdatedAt, economyUpdatedAt ?? updatedAt),
-    }))
+    const current = useApp.getState()
+    const chestBonus = compareWallet(current, sent) === 0 ? gems - current.gems : reward
+    const chest = reconcileChest(current, sent, { ...version, chestDay: day, chestReceipt: updatedAt, chestBonus })
+    if (chest) useApp.setState(chest)
   })
 }
 

@@ -169,6 +169,7 @@ test('retrying a failed upload merges reviews even if the other device saves aga
   get().recordWord('w-shared', false)
   get().recordWord('w-shared', true)
   const card = get().words['w-g0w']
+  const localHearts = [get().hearts, get().heartsUpdatedAt]
   const lastSeen = get().words['w-shared'].lastSeen
   const cardFromRemote = review(undefined, false, lastSeen + 1)
   anotherRemoteCard = review(undefined, true, lastSeen + 2)
@@ -213,7 +214,7 @@ test('retrying a failed upload merges reviews even if the other device saves aga
   assert.deepEqual(get().characterAccuracy, { '好': { correct: 1, total: 1 }, '学': { correct: 1, total: 1 } })
   assert.deepEqual([get().stats.totalCorrect, get().stats.totalAnswers], [2, 7])
   assert.deepEqual([get().lastActiveDay, get().streak, get().bestStreak], [today, 1, 4])
-  assert.deepEqual([get().hearts, get().heartsUpdatedAt], [3, remote.state.heartsUpdatedAt])
+  assert.deepEqual([get().hearts, get().heartsUpdatedAt], localHearts)
   assert.deepEqual([get().name, get().companionId, get().theme, get().onboarded, get().dailyGoal, get().settings.sound],
     ['Local', 'anya', 'poster', true, 60, false])
   assert.deepEqual(get().localLeague, { week: today, tier: 2, movement: 1 })
@@ -237,25 +238,27 @@ test('a stale review upload keeps the other device’s newer purchase and guest 
     const { base, state } = JSON.parse(body)
     if (base !== remote.updatedAt) return Response.json({ error: 'progress changed on another device' }, { status: 409 })
     remote = { state, updatedAt: base + 1 }
-    return Response.json({ updatedAt: remote.updatedAt, chestDay: state.chestDay, economyUpdatedAt: state.economyUpdatedAt })
+    return Response.json({ updatedAt: remote.updatedAt, chestDay: state.chestDay,
+      walletRev: state.walletRev, walletAt: state.walletAt, walletDeviceId: state.walletDeviceId })
   })
   await signIn('login', 'Test', 'example')
-  const baselineWallet = get().economyUpdatedAt
+  const baselineWallet = get().walletRev
   get().completeLesson({ lessonId: 'u1-l1', xp: 30, total: 1, correct: 1, seconds: 10 })
-  const afterLesson = get().economyUpdatedAt
+  const afterLesson = get().walletRev
   assert.ok(afterLesson > baselineWallet)
   assert.equal(get().openChest(), true)
-  const afterChest = get().economyUpdatedAt
+  const afterChest = get().walletRev
   assert.ok(afterChest > afterLesson)
   assert.equal(get().buyFreeze(), true)
-  const afterPurchase = get().economyUpdatedAt
+  const afterPurchase = get().walletRev
   assert.ok(afterPurchase > afterChest)
-  const wallet = { chestDay: get().chestDay, chestReceipt: null, gems: get().gems, freezes: get().freezes, economyUpdatedAt: afterPurchase }
+  const { chestDay, gems, freezes, walletRev, walletAt, walletDeviceId } = get()
+  const wallet = { chestDay, chestReceipt: null, gems, freezes, walletRev, walletAt, walletDeviceId }
   remote = { state: { ...remote.state, ...wallet }, updatedAt: 2 }
 
   get().reset()
   get().recordWord('w-g0w', true)
-  assert.equal(get().economyUpdatedAt, baselineWallet)
+  assert.equal(get().walletRev, baselineWallet)
   await push()
   for (const key of Object.keys(wallet)) {
     assert.equal(get()[key], wallet[key], key)
@@ -263,6 +266,61 @@ test('a stale review upload keeps the other device’s newer purchase and guest 
     assert.equal(JSON.parse(localStorage.getItem('moli-progress')).state[key], wallet[key], key)
   }
   assert.equal(remote.state.words['w-g0w'].correct, 1)
+})
+
+async function walletConflict(t, local, remote) {
+  get().reset()
+  t.after(() => {
+    localStorage.removeItem('moli-session')
+    localStorage.removeItem('moli-sync-base')
+  })
+  let saved = { state: null, updatedAt: 0 }
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'test-wallet-conflict', name: 'Test' })
+    if (method !== 'PUT') return Response.json(saved)
+    const { base, state } = JSON.parse(body)
+    if (base !== saved.updatedAt) return Response.json({ error: 'progress changed on another device' }, { status: 409 })
+    saved = { state, updatedAt: base + 1 }
+    return Response.json({ updatedAt: saved.updatedAt, chestDay: state.chestDay, chestReceipt: state.chestReceipt,
+      walletRev: state.walletRev, walletAt: state.walletAt, walletDeviceId: state.walletDeviceId })
+  })
+  await signIn('login', 'Test', 'example')
+  useApp.setState(local)
+  saved = { state: { ...saved.state, ...remote }, updatedAt: 2 }
+  return async () => { await push(); return saved.state }
+}
+
+test('a stale lesson cannot combine refilled hearts with an earlier gem balance', async (t) => {
+  const now = Date.now()
+  const remote = { gems: 150, hearts: 5, heartsUpdatedAt: now, walletRev: 8, walletAt: now, walletDeviceId: 'refill-device' }
+  const send = await walletConflict(t, { hearts: 4, heartsUpdatedAt: now - 100, walletRev: 6, walletAt: now, walletDeviceId: 'stale-device' }, remote)
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, correct: 1, total: 1, seconds: 10 })
+  assert.equal(get().walletRev, 7)
+  const uploaded = await send()
+  for (const [key, value] of Object.entries(remote)) assert.equal(uploaded[key], value, key)
+  assert.equal(uploaded.xp, 15)
+})
+
+test('a purchase after a claim but before UTC midnight beats the claimed wallet snapshot', async (t) => {
+  const nextDay = '2026-11-24'
+  const beforeMidnight = Date.parse(nextDay) - 2_000
+  const claim = { gems: 540, freezes: 0, chestDay: nextDay, chestReceipt: beforeMidnight,
+    walletRev: 3, walletAt: beforeMidnight, walletDeviceId: 'server' }
+  const send = await walletConflict(t, claim, claim)
+  t.mock.method(Date, 'now', () => beforeMidnight + 1_000)
+  assert.equal(get().buyFreeze(), true)
+  const uploaded = await send()
+  assert.deepEqual([uploaded.gems, uploaded.freezes, uploaded.chestDay, uploaded.chestReceipt], [340, 1, nextDay, beforeMidnight])
+  assert.deepEqual([uploaded.walletRev, uploaded.walletAt], [4, beforeMidnight + 1_000])
+})
+
+test('the device ID breaks equal revision and timestamp ties without mixing balances', async (t) => {
+  const now = Date.now()
+  const local = { walletRev: 4, walletAt: now, walletDeviceId: 'a', gems: 200, hearts: 5 }
+  const remote = { ...local, walletDeviceId: 'b', gems: 550, hearts: 3 }
+  const send = await walletConflict(t, local, remote)
+  const uploaded = await send()
+  assert.deepEqual([uploaded.walletDeviceId, uploaded.gems, uploaded.hearts], ['b', 550, 3])
 })
 
 test('signed-in chest credit does not undo a purchase made while the claim is in flight', async (t) => {
@@ -276,7 +334,8 @@ test('signed-in chest credit does not undo a purchase made while the claim is in
     if (url.endsWith('/api/login')) return Response.json({ token: 'test-claim', name: 'Test' })
     if (url.endsWith('/api/chest/claim')) {
       assert.equal(get().buyFreeze(), true)
-      return Response.json({ updatedAt: serverClock, economyUpdatedAt: serverClock, day: dayKey(), reward: 40, gems: 540 })
+      return Response.json({ updatedAt: serverClock, walletRev: 1, walletAt: serverClock, walletDeviceId: 'server',
+        day: dayKey(), reward: 40, gems: 540 })
     }
     if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0 })
     return Response.json({ updatedAt: 1 })
@@ -284,21 +343,25 @@ test('signed-in chest credit does not undo a purchase made while the claim is in
   await signIn('login', 'Test', 'example')
   await claimChest()
   assert.deepEqual([get().gems, get().freezes, get().chestDay, get().chestReceipt], [340, 1, dayKey(), serverClock])
-  assert.ok(get().economyUpdatedAt >= serverClock)
+  assert.equal(get().walletRev, 2)
 })
 
-test('refilling hearts and consuming a freeze advance the persisted economy version', () => {
+test('heart loss, regeneration, refills and consuming a freeze advance the persisted wallet revision', () => {
   get().reset()
   get().loseHeart()
-  assert.equal(get().economyUpdatedAt, 0)
+  assert.equal(get().walletRev, 1)
+  useApp.setState({ heartsUpdatedAt: Date.now() - 21 * 60_000 })
+  get().regenHearts()
+  assert.equal(get().walletRev, 2)
+  get().loseHeart()
   assert.equal(get().refillHearts(), true)
-  const refill = get().economyUpdatedAt
-  assert.ok(refill > 0)
+  assert.equal(get().walletRev, 4)
   useApp.setState({ freezes: 1, streak: 2, lastActiveDay: addDays(dayKey(), -2) })
   get().syncStreak()
   assert.equal(get().freezes, 0)
-  assert.ok(get().economyUpdatedAt > refill)
-  assert.equal(JSON.parse(localStorage.getItem('moli-progress')).state.economyUpdatedAt, get().economyUpdatedAt)
+  assert.equal(get().walletRev, 5)
+  assert.equal(JSON.parse(localStorage.getItem('moli-progress')).state.walletRev, 5)
+  assert.equal(get().walletDeviceId, localStorage.getItem('moli-wallet-device'))
 })
 
 test('the companions have dialogue reactions and both rigged LODs', async () => {

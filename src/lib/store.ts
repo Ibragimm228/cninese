@@ -7,8 +7,9 @@ import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } 
 import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
 import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
+import { advanceWallet, initialWallet, MAX_HEARTS, readWallet } from './wallet'
 
-export const MAX_HEARTS = 5
+export { MAX_HEARTS } from './wallet'
 const HEART_REGEN_MS = 20 * 60 * 1000
 export const REFILL_COST = 350
 export const STORY_XP = 15
@@ -32,7 +33,7 @@ export type Stats = {
   secondsSpent: number
 }
 
-export type AppState = {
+export type AppState = typeof initialWallet & {
   name: string
   onboarded: boolean
   dailyGoal: number
@@ -43,15 +44,8 @@ export type AppState = {
   streak: number
   bestStreak: number
   lastActiveDay: string | null
-  freezes: number
-  gems: number
-  economyUpdatedAt: number
-  hearts: number
-  heartsUpdatedAt: number
   lessons: Record<string, LessonRecord>
   stories: Record<string, true>
-  chestDay: string | null
-  chestReceipt: number | null
   localLeague: { week: string; tier: number; movement: number }
   words: Record<string, WordProgress>
   reviewDrift: ReviewDrift | null
@@ -114,15 +108,10 @@ const initial: AppState = {
   streak: 0,
   bestStreak: 0,
   lastActiveDay: null,
-  freezes: 0,
-  gems: 500,
-  economyUpdatedAt: 0,
-  hearts: MAX_HEARTS,
+  ...initialWallet,
   heartsUpdatedAt: Date.now(),
   lessons: {},
   stories: {},
-  chestDay: null,
-  chestReceipt: null,
   localLeague: { week: '', tier: 1, movement: 0 },
   words: {},
   reviewDrift: null,
@@ -144,8 +133,6 @@ const initial: AppState = {
 function unlockAchievements(s: AppState): string[] {
   return achievements.filter((a) => !s.achievements[a.id] && a.check(s)).map((a) => a.id)
 }
-
-const nextEconomyUpdate = (state: AppState) => Math.max(Date.now(), state.economyUpdatedAt + 1)
 
 export const useApp = create<AppState & Actions>()(
   persist(
@@ -180,35 +167,36 @@ export const useApp = create<AppState & Actions>()(
       })),
       recordCharacter: (hanzi, ok) => set((st) => ({ characterAccuracy: tally(st.characterAccuracy, hanzi, ok) })),
       loseHeart: () =>
-        set((st) => ({
-          hearts: Math.max(0, st.hearts - 1),
+        set((st) => st.hearts > 0 ? {
+          ...advanceWallet(st),
+          hearts: st.hearts - 1,
           heartsUpdatedAt: st.hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt,
-        })),
+        } : st),
       regenHearts: () => {
         const st = get()
         if (st.hearts >= MAX_HEARTS) return
         const gained = Math.floor((Date.now() - st.heartsUpdatedAt) / HEART_REGEN_MS)
         if (gained <= 0) return
         const hearts = Math.min(MAX_HEARTS, st.hearts + gained)
-        set({ hearts, heartsUpdatedAt: hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt + gained * HEART_REGEN_MS })
+        set({ ...advanceWallet(st), hearts, heartsUpdatedAt: hearts === MAX_HEARTS ? Date.now() : st.heartsUpdatedAt + gained * HEART_REGEN_MS })
       },
       refillHearts: () => {
         const st = get()
         if (st.gems < REFILL_COST || st.hearts >= MAX_HEARTS) return false
-        set({ gems: st.gems - REFILL_COST, economyUpdatedAt: nextEconomyUpdate(st), hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
+        set({ ...advanceWallet(st), gems: st.gems - REFILL_COST, hearts: MAX_HEARTS, heartsUpdatedAt: Date.now() })
         return true
       },
       buyFreeze: () => {
         const st = get()
         if (st.gems < FREEZE_COST || st.freezes >= MAX_FREEZES) return false
-        set({ gems: st.gems - FREEZE_COST, freezes: st.freezes + 1, economyUpdatedAt: nextEconomyUpdate(st) })
+        set({ ...advanceWallet(st), gems: st.gems - FREEZE_COST, freezes: st.freezes + 1 })
         return true
       },
       openChest: () => {
         const state = get()
         const day = dayKey()
         if (state.chestDay === day || dailyQuests(state, day).some((q) => q.progress < q.target)) return false
-        set({ chestDay: day, gems: state.gems + CHEST_GEMS, economyUpdatedAt: nextEconomyUpdate(state) })
+        set({ ...advanceWallet(state), chestDay: day, gems: state.gems + CHEST_GEMS })
         return true
       },
       settleLeague: (week) => set((state) => {
@@ -224,7 +212,7 @@ export const useApp = create<AppState & Actions>()(
         if (st.lastActiveDay === today || st.lastActiveDay === yesterday) return
         const missed = Math.round((new Date(today).getTime() - new Date(st.lastActiveDay).getTime()) / 86400000) - 1
         if (missed > 0 && missed <= st.freezes) {
-          set({ freezes: st.freezes - missed, lastActiveDay: yesterday, economyUpdatedAt: nextEconomyUpdate(st) })
+          set({ ...advanceWallet(st), freezes: st.freezes - missed, lastActiveDay: yesterday })
         } else if (missed > 0) {
           set({ streak: 0 })
         }
@@ -263,7 +251,7 @@ export const useApp = create<AppState & Actions>()(
           bestStreak: Math.max(st.bestStreak, streak),
           lastActiveDay: today,
           gems: st.gems + gemsEarned,
-          economyUpdatedAt: gemsEarned ? nextEconomyUpdate(st) : st.economyUpdatedAt,
+          ...(gemsEarned ? advanceWallet(st) : {}),
           lessons,
           stories: r.storyId ? { ...st.stories, [r.storyId]: true } : st.stories,
           stats: {
@@ -289,8 +277,9 @@ export const useApp = create<AppState & Actions>()(
         return { ...saved, words: migrateWords(saved?.words ?? {}) }
       },
       merge: (persisted, current) => {
-        const saved = persisted as Partial<AppState> | undefined
-        return { ...current, ...saved, companionId: companionFor(saved?.companionId ?? current.companionId).id }
+        const { economyUpdatedAt, ...saved } = (persisted ?? {}) as Partial<AppState> & { economyUpdatedAt?: number }
+        return { ...current, ...saved, ...readWallet({ ...current, ...saved, walletAt: saved.walletAt, economyUpdatedAt }),
+          companionId: companionFor(saved.companionId ?? current.companionId).id }
       },
     },
   ),

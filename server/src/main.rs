@@ -217,7 +217,7 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     if stored.is_some_and(|at| at != s.base) {
         return Err(ApiError(StatusCode::CONFLICT, "progress changed on another device".into()));
     }
-    let chest_bonus = motivation::restore_chest_rewards(&tx, user, &mut s.state)?;
+    let chest_bonus = motivation::restore_chest_rewards(&tx, user, &mut s.state, now)?;
     let updated_at = now.max(stored.unwrap_or(0) + 1);
     tx.execute(
         "INSERT INTO progress (user_id, state, xp, streak, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -228,7 +228,8 @@ async fn put_progress(State(db): State<Db>, headers: HeaderMap, Json(mut s): Jso
     tx.commit()?;
     Ok(Json(json!({
         "updatedAt": updated_at, "chestBonus": chest_bonus, "chestReceipt": s.state["chestReceipt"],
-        "chestDay": s.state["chestDay"], "economyUpdatedAt": s.state["economyUpdatedAt"],
+        "chestDay": s.state["chestDay"],
+        "walletRev": s.state["walletRev"], "walletAt": s.state["walletAt"], "walletDeviceId": s.state["walletDeviceId"],
     })))
 }
 
