@@ -9,6 +9,8 @@ Object.defineProperty(globalThis, 'window', {
   value: {
     dispatchEvent: () => {},
     localStorage: {
+      get length() { return storage.size },
+      key: (index) => [...storage.keys()][index] ?? null,
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
       removeItem: (key) => storage.delete(key),
@@ -27,7 +29,7 @@ const vite = await createServer({
 })
 after(() => vite.close())
 const { useApp } = await vite.ssrLoadModule('/src/lib/store.ts')
-const { claimChest, passwordResetAvailable, progressUploadFailed, pull, push, requestPasswordReset, resetPassword, session, signIn, signOut, subscribeProgressUpload, upgradeLegacyAccount } = await vite.ssrLoadModule('/src/lib/sync.ts')
+const { claimChest, passwordResetAvailable, progressUploadFailed, pull, push, requestPasswordReset, resetLocalProgress, resetPassword, session, signIn, signOut, subscribeProgressUpload, upgradeLegacyAccount } = await vite.ssrLoadModule('/src/lib/sync.ts')
 const { addDays, dayKey } = await vite.ssrLoadModule('/src/lib/date.ts')
 const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
@@ -679,6 +681,38 @@ test('guest progress stays separate from an account backup and comes back on sig
   assert.deepEqual(get().xpByDay, { [today]: 15 })
   assert.equal(get().gems, 5)
   assert.equal(localStorage.getItem('moli-guest-progress'), null)
+})
+
+test('reset clears guest and all account backups both signed in and signed out', async (t) => {
+  const accountId = 'reset-account'
+  const keys = ['moli-guest-progress', 'moli-account-progress:other-reset-account', `moli-account-progress:${accountId}`]
+  const unrelated = 'unrelated-reset-test'
+  t.after(() => {
+    for (const key of [...keys, unrelated, 'moli-session']) localStorage.removeItem(key)
+  })
+  t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'reset-token', name: 'Learner', accountId })
+    if (url.endsWith('/api/logout')) return new Response(null, { status: 204 })
+    assert.ok(url.endsWith('/api/progress'))
+    return method === 'PUT' ? new Response(null, { status: 503 }) : Response.json({ state: null, updatedAt: 0, accountId })
+  })
+  get().reset()
+  await signIn('login', 'reset@example.com', 'new-password')
+  localStorage.setItem(unrelated, 'keep')
+  for (const signedIn of [true, false]) {
+    assert.equal(Boolean(session()), signedIn)
+    const progress = { xp: 30, lessons: { 'u1-l1': { times: 1, bestAccuracy: 1, lastAt: Date.now() } }, achievements: { first: 1 } }
+    useApp.setState(progress)
+    for (const key of keys) localStorage.setItem(key, JSON.stringify(progress))
+    await resetLocalProgress()
+    assert.equal(session(), null)
+    assert.equal(get().localAccountId, null)
+    assert.equal(get().xp, 0)
+    assert.deepEqual(get().lessons, {})
+    assert.deepEqual(get().achievements, {})
+    assert.deepEqual(keys.map((key) => localStorage.getItem(key)), [null, null, null])
+    assert.equal(localStorage.getItem(unrelated), 'keep')
+  }
 })
 
 test('reauth uploads the study settings from the newer preference edit', async (t) => {

@@ -365,15 +365,24 @@ export function resetPassword(token: string, password: string): Promise<void> {
   return call('/api/password-reset/finish', { method: 'POST', body: JSON.stringify({ token, password }) }, false)
 }
 
-export async function signOut(allDevices = false): Promise<void> {
+export function signOut(allDevices = false): Promise<void> {
+  return endSession(allDevices, false)
+}
+
+export function resetLocalProgress(): Promise<void> {
+  return endSession(false, true)
+}
+
+async function endSession(allDevices: boolean, discardBackups: boolean): Promise<void> {
   clearTimeout(timer)
   const token = session()?.token
   // save what has not been uploaded yet, because the local copy is cleared below
-  await push().catch(() => {
+  if (token) await push().catch(() => {
     const { localAccountId } = useApp.getState()
-    if (localAccountId && (!session() || session()?.token === token)) stashLocalProgress(localAccountId)
+    if (!discardBackups && localAccountId && (!session() || session()?.token === token)) stashLocalProgress(localAccountId)
   })
   if (allDevices && (!token || token !== session()?.token)) throw new Error('session expired')
+  if (session()?.token && session()?.token !== token) return
   if (token && session()?.token === token) {
     const logout = call(allDevices ? '/api/logout-all' : '/api/logout', { method: 'POST' })
     if (allDevices) await logout
@@ -387,12 +396,19 @@ export async function signOut(allDevices = false): Promise<void> {
   accountPreferencesPending = false
   // the account's progress stays on the server and must not be left for the next person on this browser
   const { theme, reset } = useApp.getState()
-  const guestBackup = localStorage.getItem(GUEST_STASH)
+  const guestBackup = discardBackups ? null : localStorage.getItem(GUEST_STASH)
+  if (discardBackups) {
+    const backups = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+    localStorage.removeItem(GUEST_STASH)
+    for (const key of backups) {
+      if (key?.startsWith(STASH)) localStorage.removeItem(key)
+    }
+  }
   reset()
   if (guestBackup) {
     restoreLocalProgress(guestBackup, null)
     localStorage.removeItem(GUEST_STASH)
-  } else {
+  } else if (!discardBackups || token) {
     useApp.setState({ theme })
   }
   window.dispatchEvent(new Event(SESSION_EVENT))
