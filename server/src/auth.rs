@@ -149,9 +149,11 @@ struct LegacyCredentials {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Session {
     token: String,
     name: String,
+    account_id: String,
 }
 
 fn unique_email(error: rusqlite::Error) -> ApiError {
@@ -187,9 +189,10 @@ async fn register(
         params![name, hash, now_ms(), email],
     )
     .map_err(unique_email)?;
-    let token = open_session(&tx, tx.last_insert_rowid())?;
+    let id = tx.last_insert_rowid();
+    let token = open_session(&tx, id)?;
     tx.commit()?;
-    Ok(Json(Session { token, name }))
+    Ok(Json(Session { token, name, account_id: id.to_string() }))
 }
 
 type User = (i64, String, String);
@@ -239,6 +242,7 @@ async fn login(
     Ok(Json(Session {
         token: open_session(&db, id)?,
         name,
+        account_id: id.to_string(),
     }))
 }
 
@@ -288,7 +292,7 @@ async fn upgrade_legacy(
     login_limit::clear(&tx, &key)?;
     let token = open_session(&tx, id)?;
     tx.commit()?;
-    Ok(Json(Session { token, name }))
+    Ok(Json(Session { token, name, account_id: id.to_string() }))
 }
 
 pub fn routes() -> Router<Db> {

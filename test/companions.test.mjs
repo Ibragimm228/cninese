@@ -560,6 +560,46 @@ test('account requests send email credentials, migrate legacy logins and require
   assert.equal(paths.filter((path) => path === '/api/logout-all').length, 2)
 })
 
+test('revoked or switched sessions cannot upload another account’s local progress', async (t) => {
+  get().reset()
+  get().setName('Guest')
+  get().recordWord('guest-word', true)
+  t.after(() => localStorage.removeItem('moli-session'))
+  const uploads = []
+  let revoked = false
+  t.mock.method(globalThis, 'fetch', async (url, { method, body, headers } = {}) => {
+    const path = new URL(url).pathname
+    const payload = body && JSON.parse(body)
+    if (path === '/api/login' || path === '/api/register') {
+      const accountId = payload.email.split('@')[0]
+      if (accountId === 'other') assert.equal(payload.name, undefined)
+      return Response.json({ token: accountId, name: accountId, accountId })
+    }
+    assert.equal(path, '/api/progress')
+    const accountId = headers.Authorization.split(' ')[1]
+    if (revoked) return Response.json({ error: 'session expired' }, { status: 401 })
+    if (method !== 'PUT') return Response.json({ state: null, updatedAt: 0, accountId })
+    assert.equal(Object.hasOwn(payload.state, 'localAccountId'), false)
+    uploads.push([accountId, Object.keys(payload.state.words)])
+    return Response.json({ updatedAt: 1 })
+  })
+  await signIn('register', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word']])
+  get().recordWord('private-word', true)
+  revoked = true
+  await assert.rejects(push(), /session expired/)
+  assert.equal(session(), null)
+  assert.equal(get().localAccountId, 'original')
+  revoked = false
+  await signIn('login', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', ['guest-word', 'private-word']])
+  await signIn('register', 'other@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['other', []])
+  get().recordWord('other-word', true)
+  await signIn('login', 'original@example.com', 'some-password')
+  assert.deepEqual(uploads.at(-1), ['original', []])
+})
+
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
   get().reset()
   t.after(() => {

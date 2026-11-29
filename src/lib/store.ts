@@ -36,6 +36,7 @@ export type Stats = {
 }
 
 export type AppState = typeof initialWallet & typeof initialPreferences & {
+  localAccountId: string | null
   onboarded: boolean
   xp: number
   xpByDay: Record<string, number>
@@ -97,6 +98,7 @@ type Actions = {
 }
 
 const initial: AppState = {
+  localAccountId: null,
   ...initialPreferences,
   onboarded: false,
   xp: 0,

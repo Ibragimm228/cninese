@@ -153,8 +153,8 @@ async fn get_progress(State(db): State<Db>, headers: HeaderMap) -> Result<Json<V
     let row: Option<(String, i64)> =
         db.query_row("SELECT state, updated_at FROM progress WHERE user_id = ?1", [user], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     Ok(Json(match row {
-        Some((state, updated_at)) => json!({ "state": serde_json::from_str::<Value>(&state).unwrap_or(Value::Null), "updatedAt": updated_at }),
-        None => json!({ "state": null, "updatedAt": 0 }),
+        Some((state, updated_at)) => json!({ "state": serde_json::from_str::<Value>(&state).unwrap_or(Value::Null), "updatedAt": updated_at, "accountId": user.to_string() }),
+        None => json!({ "state": null, "updatedAt": 0, "accountId": user.to_string() }),
     }))
 }
 

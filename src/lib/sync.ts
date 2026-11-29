@@ -14,7 +14,7 @@ export const SESSION_EVENT = 'moli-session'
 /** Accounts exist only when the site was built with a server address. */
 export const syncAvailable = !!API
 
-export type Session = { token: string; name: string }
+export type Session = { token: string; name: string; accountId?: string }
 export type LeagueRow = { name: string; xp: number; me: boolean; rank: number }
 export type WeeklyLeague = { week: string; tier: number; movement: number; rows: LeagueRow[] }
 export type QuestStatus = { day: string; xp: number; lesson: boolean; claimed: boolean; reward: number }
@@ -38,6 +38,7 @@ async function call<T>(path: string, init: RequestInit = {}, authenticated = tru
     owner = undefined
     syncBase = 0
     accountPreferencesPending = false
+    if (!useApp.getState().localAccountId) applyUploadState({ localAccountId: s.accountId ?? 'legacy' })
     setUploadFailed(false)
     window.dispatchEvent(new Event(SESSION_EVENT))
   }
@@ -45,8 +46,11 @@ async function call<T>(path: string, init: RequestInit = {}, authenticated = tru
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
-const snapshot = () => JSON.parse(JSON.stringify(useApp.getState())) as Record<string, unknown>
-type SavedProgress = { state: (Partial<AppState> & { economyUpdatedAt?: number }) | null; updatedAt: number }
+function snapshot() {
+  const { localAccountId: _, ...progress } = useApp.getState()
+  return progress
+}
+type SavedProgress = { state: (Partial<AppState> & { economyUpdatedAt?: number }) | null; updatedAt: number; accountId?: string }
 
 function mergeRecords<T>(local: Record<string, T>, remote: Record<string, T> | undefined, combine: (a: T, b: T) => T) {
   const merged = { ...local }
@@ -190,7 +194,9 @@ export function push(): Promise<void> {
 
 async function upload(): Promise<void> {
   const token = owner
-  if (!API || !token || session()?.token !== token) return
+  const s = session()
+  if (!API || !token || s?.token !== token) return
+  if (s.accountId && useApp.getState().localAccountId !== s.accountId) return
   let base = syncBase
   for (let attempt = 0; attempt < 3; attempt++) {
     const sent = walletVersion(useApp.getState())
@@ -220,10 +226,14 @@ async function upload(): Promise<void> {
 
 /** Takes the server copy unless this device is further along (a tie goes to the server), otherwise uploads this one. */
 export async function pull(): Promise<void> {
-  const token = session()?.token
-  if (!API || !token) return
-  const { state, updatedAt } = await call<SavedProgress>('/api/progress')
-  if (session()?.token !== token) return
+  const s = session()
+  if (!API || !s) return
+  const { state, updatedAt, accountId } = await call<SavedProgress>('/api/progress')
+  if (session()?.token !== s.token) return
+  if (accountId) {
+    bindLocalProgress(accountId, !s.accountId)
+    if (!s.accountId) localStorage.setItem(KEY, JSON.stringify({ ...s, accountId }))
+  }
   const current = useApp.getState()
   syncBase = updatedAt
   const remotePrefs = state && readPreferences(state)
@@ -231,7 +241,7 @@ export async function pull(): Promise<void> {
   accountPreferencesPending = false
   const prefsOrder = remotePrefs ? (preferAccount ? 1 : comparePreferences(remotePrefs, current)) : 0
   if (state && (state.xp ?? 0) >= current.xp) {
-    const { economyUpdatedAt, ...progress } = state
+    const { economyUpdatedAt, localAccountId: _, ...progress } = state
     applyUploadState({
       ...progress,
       onboarded: current.onboarded || hasCompletedOnboarding(state),
@@ -252,8 +262,19 @@ export async function pull(): Promise<void> {
   }
 }
 
+function bindLocalProgress(accountId: string, legacySession = false) {
+  const current = useApp.getState()
+  if (current.localAccountId && current.localAccountId !== accountId && !(legacySession && current.localAccountId === 'legacy')) {
+    current.reset()
+  }
+  if (useApp.getState().localAccountId !== accountId) applyUploadState({ localAccountId: accountId })
+}
+
 async function authenticate(path: string, credentials: Record<string, string>, existingAccount: boolean): Promise<Session> {
   const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
+  const previous = session()
+  if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: previous.accountId ?? 'legacy' })
+  if (s.accountId) bindLocalProgress(s.accountId)
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0
@@ -264,7 +285,8 @@ async function authenticate(path: string, credentials: Record<string, string>, e
 }
 
 export function signIn(mode: 'login' | 'register', email: string, password: string): Promise<Session> {
-  return authenticate(`/api/${mode}`, { email, password, ...(mode === 'register' ? { name: useApp.getState().name } : {}) }, mode === 'login')
+  const local = useApp.getState()
+  return authenticate(`/api/${mode}`, { email, password, ...(mode === 'register' && !local.localAccountId && !session() ? { name: local.name } : {}) }, mode === 'login')
 }
 
 export function upgradeLegacyAccount(name: string, password: string, email: string, newPassword: string): Promise<Session> {
