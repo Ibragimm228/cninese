@@ -9,6 +9,7 @@ import { ExerciseView, type ExResult } from '../components/exercises'
 import { AchievementIcon, BoltIcon, CheckIcon, ClockIcon, CloseIcon, FlameIcon, GemIcon, HeartIcon } from '../components/icons'
 import { achievements } from '../data/achievements'
 import { advancedLevelFromId, getLesson, getUnit } from '../data/course'
+import type { HskLevel } from '../data/types'
 import { exerciseWordIds, generateLesson, generatePractice, wordDrill, type Exercise, type PracticeMode } from '../lib/exercises'
 import { toneOf } from '../lib/pinyin'
 import { isUnlocked, learnedWords, weakWords } from '../lib/progress'
@@ -43,6 +44,7 @@ function CourseLesson({ id }: { id: string }) {
       key={lesson.id}
       exercises={exercises}
       lessonId={lesson.id}
+      courseLevel={unit.level}
       xp={repeat ? 5 : lesson.kind === 'test' ? 25 : 15}
       accent={unit.color}
       exitTo={exitTo}
@@ -75,6 +77,7 @@ type Phase = 'play' | 'results' | 'streak' | 'achievements'
 function LessonPlayer({
   exercises,
   lessonId,
+  courseLevel,
   xp,
   practice,
   accent,
@@ -82,6 +85,7 @@ function LessonPlayer({
 }: {
   exercises: Exercise[]
   lessonId?: string
+  courseLevel?: HskLevel
   xp: number
   practice?: boolean
   accent: string
@@ -158,7 +162,7 @@ function LessonPlayer({
     setChecked(pending_)
     setAnswered((a) => a + 1)
     if (ex.type === 'tone') useApp.getState().recordTone(toneOf(ex.word.pinyin), pending_.ok)
-    const ids = exerciseWordIds(ex)
+    const ids = exerciseWordIds(ex, courseLevel ? { level: courseLevel, words: useApp.getState().words } : undefined)
     buddy.current?.react(pending_.ok, pending_.ok ? combo + 1 : 0)
     if (pending_.ok) {
       sfx.correct()
@@ -178,7 +182,7 @@ function LessonPlayer({
       ids.forEach((id) => recordWord(id, false))
       setQueue((q) => [...q, { ...ex, key: `${ex.key}-retry${q.length}` }])
     }
-  }, [pending, ex, next, combo, practice, addReviewWord, loseHeart, recordWord])
+  }, [pending, ex, next, combo, practice, courseLevel, addReviewWord, loseHeart, recordWord])
 
   useLayoutEffect(() => {
     if (checked && !outOfHearts && !confirmExit) primaryAction.current?.focus()
