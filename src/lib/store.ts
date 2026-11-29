@@ -5,7 +5,7 @@ import type { CompanionId } from '../data/companions'
 import type { HskLevel } from '../data/types'
 import { addDays, dayKey } from './date'
 import { CHEST_GEMS, dailyQuests, FREEZE_COST, MAX_FREEZES, settleLocalLeague } from './motivation'
-import { advancePreferences, initialPreferences, readPreferences } from './preferences'
+import { advancePreferences, initialPreferences, readPreferences, type Settings } from './preferences'
 import { baseRecall, migrateWords, newProgress, review, updateDrift, type Answer, type ReviewDrift, type WordProgress } from './srs'
 import { tally, type Accuracy } from './stats'
 import type { ThemeId } from './theme'
@@ -17,13 +17,6 @@ export const REFILL_COST = 350
 export const STORY_XP = 15
 
 export type LessonRecord = { times: number; bestAccuracy: number; lastAt: number }
-
-export type Settings = {
-  sound: boolean
-  haptics?: boolean
-  showPinyin: boolean
-  speechRate: number
-}
 
 export type Stats = {
   lessonsCompleted: number
@@ -49,7 +42,6 @@ export type AppState = typeof initialWallet & typeof initialPreferences & {
   words: Record<string, WordProgress>
   reviewDrift: ReviewDrift | null
   achievements: Record<string, number>
-  settings: Settings
   stats: Stats
   toneAccuracy: Record<string, Accuracy>
   characterAccuracy: Record<string, Accuracy>
@@ -116,7 +108,6 @@ const initial: AppState = {
   achievements: {},
   toneAccuracy: {},
   characterAccuracy: {},
-  settings: { sound: true, haptics: true, showPinyin: true, speechRate: 0.85 },
   stats: {
     lessonsCompleted: 0,
     perfectLessons: 0,
@@ -140,8 +131,8 @@ export function hasCompletedOnboarding(s: Partial<AppState>) {
       .some((records) => Object.keys(records ?? {}).length > 0)
 }
 
-function preferenceSetters(set: (state: Partial<AppState>) => void, get: () => AppState): Pick<Actions, 'setName' | 'finishOnboarding' | 'setHskLevel' | 'setDailyGoal' | 'setCompanion' | 'setTheme'> {
-  const update = (prefs: Partial<Pick<AppState, 'name' | 'dailyGoal' | 'hskLevel' | 'companionId' | 'theme'>>, finish = false) => {
+function preferenceSetters(set: (state: Partial<AppState>) => void, get: () => AppState): Pick<Actions, 'setName' | 'finishOnboarding' | 'setHskLevel' | 'setDailyGoal' | 'setCompanion' | 'setTheme' | 'setSettings'> {
+  const update = (prefs: Partial<Pick<AppState, 'name' | 'dailyGoal' | 'hskLevel' | 'companionId' | 'theme' | 'settings'>>, finish = false) => {
     const current = get()
     const changed = (Object.keys(prefs) as (keyof typeof prefs)[]).some((key) => prefs[key] !== current[key])
     if (changed) set({ ...prefs, ...advancePreferences(current), ...(finish && { onboarded: true }) })
@@ -154,6 +145,12 @@ function preferenceSetters(set: (state: Partial<AppState>) => void, get: () => A
     setDailyGoal: (dailyGoal) => update({ dailyGoal }),
     setCompanion: (companionId) => update({ companionId }),
     setTheme: (theme) => update({ theme }),
+    setSettings: (changes) => {
+      const current = get().settings
+      if ((Object.keys(changes) as (keyof Settings)[]).some((key) => changes[key] !== current[key])) {
+        update({ settings: { ...current, ...changes } })
+      }
+    },
   }
 }
 
@@ -162,7 +159,6 @@ export const useApp = create<AppState & Actions>()(
     (set, get) => ({
       ...initial,
       ...preferenceSetters(set, get),
-      setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       addReviewWord: (wordId) =>
         set((st) => st.words[wordId] ? st : { words: { ...st.words, [wordId]: newProgress() } }),
       recordWord: (wordId, answer) =>

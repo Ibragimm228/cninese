@@ -670,6 +670,36 @@ test('signing in merges guest lessons with the account backup', async (t) => {
   assert.equal(get().name, 'Saved learner')
 })
 
+test('reauth uploads the study settings from the newer preference edit', async (t) => {
+  get().reset()
+  const older = { sound: true, haptics: false, showPinyin: true, speechRate: 0.85 }
+  const newer = { sound: false, haptics: true, showPinyin: false, speechRate: 1.1 }
+  const now = Date.now()
+  const accountId = 'settings-account'
+  useApp.setState({ localAccountId: accountId, settings: older, prefsAt: now })
+  t.after(() => localStorage.removeItem('moli-session'))
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'settings-token', name: 'Test', accountId })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: {
+      settings: newer, prefsAt: now + 1000, prefsRev: 1, prefsDeviceId: 'remote',
+    }, updatedAt: 1, accountId })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 2 })
+  })
+  await signIn('login', 'settings@example.com', 'new-password')
+  assert.deepEqual(get().settings, newer)
+  assert.deepEqual(uploads[0].settings, newer)
+  const synchronized = get()
+  get().setSettings(newer)
+  assert.equal(get(), synchronized)
+  get().setSettings({ showPinyin: true })
+  assert.ok(get().prefsAt > synchronized.prefsAt)
+  await signIn('login', 'settings@example.com', 'new-password')
+  assert.deepEqual(uploads[1].settings, { ...newer, showPinyin: true })
+})
+
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
   get().reset()
   t.after(() => {

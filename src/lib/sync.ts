@@ -329,7 +329,7 @@ async function authenticate(path: string, credentials: Record<string, string>, e
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
   syncBase = 0
-  accountPreferencesPending = existingAccount
+  accountPreferencesPending = existingAccount && !mergeOwnedProgress
   window.dispatchEvent(new Event(SESSION_EVENT))
   await pull(mergeOwnedProgress).catch(() => { if (owner === s.token) setUploadFailed(true) })
   return s
