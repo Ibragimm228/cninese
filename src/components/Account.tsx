@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { authError, checkPassword } from '../lib/auth'
+import { authError, checkPassword, clipLegacyName } from '../lib/auth'
 import { SESSION_EVENT, passwordResetAvailable, progressUploadFailed, push, requestPasswordReset, session, signIn, signOut, subscribeProgressUpload, syncAvailable, upgradeLegacyAccount } from '../lib/sync'
 import { Button } from './Button'
 
@@ -90,7 +90,7 @@ export function AccountCard() {
           {mode === 'legacy' && <p className="mt-3 text-ink-soft">Введите прежние имя и пароль, затем укажите почту и пароль для входа. Прогресс останется в аккаунте.</p>}
           <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void submit() }}>
             {mode === 'legacy' && (
-              <input className={field} placeholder="Прежнее имя" aria-label="Прежнее имя" autoComplete="username" required maxLength={24} value={name} onChange={(e) => setName(e.target.value)} />
+              <input className={field} placeholder="Прежнее имя" aria-label="Прежнее имя" autoComplete="username" required value={name} onChange={(e) => setName(clipLegacyName(e.target.value))} />
             )}
             {mode === 'legacy' && (
               <input className={field} placeholder="Прежний пароль" aria-label="Прежний пароль" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />

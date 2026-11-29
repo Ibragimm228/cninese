@@ -12,6 +12,8 @@ const ERRORS: Record<string, string> = {
 
 export const authError = (error: unknown) => (error instanceof Error && ERRORS[error.message]) || 'Сервер недоступен'
 
+export const clipLegacyName = (name: string) => [...name].slice(0, 24).join('')
+
 export function checkPassword(password: string) {
   const size = [...password].length
   if (size < 8 || size > 128) throw new Error('password must be 8 to 128 characters')

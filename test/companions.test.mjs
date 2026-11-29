@@ -33,6 +33,7 @@ const { review } = await vite.ssrLoadModule('/src/lib/srs.ts')
 const { companionFor, companions } = await vite.ssrLoadModule('/src/data/companions.ts')
 const { dialogueReactions } = await vite.ssrLoadModule('/src/data/dialogues.ts')
 const { comparePreferences } = await vite.ssrLoadModule('/src/lib/preferences.ts')
+const { clipLegacyName } = await vite.ssrLoadModule('/src/lib/auth.ts')
 const get = useApp.getState
 
 test('onboarding is required on first visit and completion persists all setup choices', async () => {
@@ -598,6 +599,12 @@ test('revoked or switched sessions cannot upload another account’s local progr
   get().recordWord('other-word', true)
   await signIn('login', 'original@example.com', 'some-password')
   assert.deepEqual(uploads.at(-1), ['original', []])
+})
+
+test('legacy usernames accept 24 Unicode code points without splitting astral characters', () => {
+  const name = '学𠮷'.repeat(12)
+  assert.equal(clipLegacyName(name), name)
+  assert.equal(clipLegacyName(name + '𠮷'), name)
 })
 
 test('a stale review upload keeps the other device’s newer purchase and guest chest balance together', async (t) => {
