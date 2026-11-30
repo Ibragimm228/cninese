@@ -16,7 +16,7 @@ export const SESSION_EVENT = 'moli-session'
 /** Accounts exist only when the site was built with a server address. */
 export const syncAvailable = !!API
 
-export type Session = { token: string; name: string; accountId?: string }
+export type Session = { token: string; name: string; accountId?: string; legacyUsername?: string }
 export type LeagueRow = { name: string; xp: number; me: boolean; rank: number }
 export type WeeklyLeague = { week: string; tier: number; movement: number; rows: LeagueRow[] }
 export type QuestStatus = { day: string; xp: number; lesson: boolean; claimed: boolean; reward: number }
@@ -98,6 +98,16 @@ function longestStudyRun(xpByDay: AppState['xpByDay']): number {
   return best
 }
 
+function mergeWordProgress(a: AppState['words'][string], b: AppState['words'][string]) {
+  const latest = b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a
+  const correct = Math.max(a.correct, b.correct)
+  const wrong = Math.max(a.wrong, b.wrong)
+  const lapses = Math.max(a.lapses, b.lapses)
+  return correct === latest.correct && wrong === latest.wrong && lapses === latest.lapses
+    ? latest
+    : { ...latest, correct, wrong, lapses }
+}
+
 function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state']>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
@@ -115,10 +125,7 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
   return {
     onboarded: local.onboarded || hasCompletedOnboarding(remote),
     ...(comparePreferences(remotePrefs, local) > 0 ? remotePrefs : readPreferences(local)),
-    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
-      ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
-      correct: Math.max(a.correct, b.correct), wrong: Math.max(a.wrong, b.wrong), lapses: Math.max(a.lapses, b.lapses),
-    })),
+    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), mergeWordProgress),
     reviewDrift: remote.reviewDrift && remote.reviewDrift.at > (local.reviewDrift?.at ?? 0) ? remote.reviewDrift : local.reviewDrift,
     xpByDay,
     xp: Math.max(local.xp, remote.xp ?? 0, Object.values(xpByDay).reduce((total, xp) => total + xp, 0)),
@@ -258,17 +265,19 @@ export async function pull(mergeOwnedProgress = false): Promise<void> {
   const prefsOrder = remotePrefs ? (preferAccount ? 1 : comparePreferences(remotePrefs, current)) : 0
   if (state && !mergeOwnedProgress && !hasStash && (state.xp ?? 0) >= current.xp) {
     const { economyUpdatedAt, localAccountId: _, ...progress } = state
+    const remoteWords = migrateWords(state.words ?? {})
+    const words = mergeRecords(remoteWords, current.words, mergeWordProgress)
     applyUploadState({
       ...progress,
       onboarded: current.onboarded || hasCompletedOnboarding(state),
-      words: state.words ? migrateWords(state.words) : current.words,
+      words,
       reviewDrift: state.reviewDrift ?? null,
       ...readWallet({ ...state, economyUpdatedAt }),
       ...(remotePrefs && prefsOrder > 0 ? remotePrefs : prefsOrder < 0 || current.prefsRev
         ? readPreferences(current)
         : readPreferences({ ...current, ...state, hskLevel: state.hskLevel ?? current.hskLevel, theme: current.theme })),
     })
-    if (prefsOrder < 0) await push()
+    if (prefsOrder < 0 || Object.entries(words).some(([id, word]) => word !== remoteWords[id])) await push()
   } else {
     if (state) applyUploadState({
       ...mergeProgress(current, state),
@@ -281,35 +290,33 @@ export async function pull(mergeOwnedProgress = false): Promise<void> {
 function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
   const current = useApp.getState()
   const currentOwner = current.localAccountId
-  if (currentOwner === accountId) return true
-  if (currentOwner && currentOwner === verifiedLegacyOwner) {
-    const backup = localStorage.getItem(STASH + currentOwner)
-    if (backup !== null) {
-      localStorage.setItem(STASH + accountId, backup)
-      localStorage.removeItem(STASH + currentOwner)
-    }
-    applyUploadState({ localAccountId: accountId })
-    return true
-  }
   const ownStash = localStorage.getItem(STASH + accountId)
   const legacyStash = verifiedLegacyOwner && localStorage.getItem(STASH + verifiedLegacyOwner)
   const backup = ownStash ?? legacyStash
-  if (currentOwner) {
-    stashLocalProgress(currentOwner)
-  } else if (backup) {
-    localStorage.setItem(GUEST_STASH, JSON.stringify(snapshot()))
-  }
-  if (currentOwner || backup) current.reset()
-  if (backup) {
-    if (!ownStash && verifiedLegacyOwner) {
-      localStorage.setItem(STASH + accountId, backup)
-      localStorage.removeItem(STASH + verifiedLegacyOwner)
+  const useCurrent = currentOwner === accountId || (currentOwner !== null && currentOwner === verifiedLegacyOwner)
+  if (!useCurrent) {
+    if (currentOwner) {
+      stashLocalProgress(currentOwner)
+    } else if (backup) {
+      localStorage.setItem(GUEST_STASH, JSON.stringify(snapshot()))
     }
-    restoreLocalProgress(backup, accountId)
-  } else {
+    if (currentOwner || backup) current.reset()
+    if (backup) restoreLocalProgress(backup, accountId)
+  }
+  if (useApp.getState().localAccountId !== accountId) {
     applyUploadState({ localAccountId: accountId })
   }
-  return !!backup
+  if (verifiedLegacyOwner && currentOwner === verifiedLegacyOwner && ownStash) {
+    applyUploadState(mergeProgress(useApp.getState(), JSON.parse(ownStash)))
+  }
+  if (legacyStash && (useCurrent || ownStash)) {
+    applyUploadState(mergeProgress(useApp.getState(), JSON.parse(legacyStash)))
+  }
+  if (verifiedLegacyOwner && (currentOwner === verifiedLegacyOwner || legacyStash)) {
+    stashLocalProgress(accountId)
+    localStorage.removeItem(STASH + verifiedLegacyOwner)
+  }
+  return useCurrent || !!backup
 }
 
 function stashLocalProgress(accountId: string) {
@@ -330,8 +337,9 @@ async function authenticate(path: string, credentials: Record<string, string>, e
   const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
   const previous = session()
   if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: sessionOwner(previous) })
+  const legacyUsername = s.legacyUsername ?? (path === '/api/upgrade-legacy' ? s.name : undefined)
   const mergeOwnedProgress = s.accountId
-    ? bindLocalProgress(s.accountId, path === '/api/upgrade-legacy' ? legacyOwner(s.name) : undefined)
+    ? bindLocalProgress(s.accountId, legacyUsername ? legacyOwner(legacyUsername) : undefined)
     : false
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token

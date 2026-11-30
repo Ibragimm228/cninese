@@ -47,6 +47,14 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
         db.pragma_update(None, "foreign_keys", true)?;
         result?;
     }
+    let has_legacy_username: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('users') WHERE name = 'legacy_username')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_legacy_username {
+        db.execute("ALTER TABLE users ADD COLUMN legacy_username TEXT", [])?;
+    }
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
          CREATE INDEX IF NOT EXISTS sessions_created_at ON sessions(created_at);
@@ -160,6 +168,8 @@ struct Session {
     token: String,
     name: String,
     account_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_username: Option<String>,
 }
 
 fn unique_email(error: rusqlite::Error) -> ApiError {
@@ -198,7 +208,12 @@ async fn register(
     let id = tx.last_insert_rowid();
     let token = open_session(&tx, id)?;
     tx.commit()?;
-    Ok(Json(Session { token, name, account_id: id.to_string() }))
+    Ok(Json(Session {
+        token,
+        name,
+        account_id: id.to_string(),
+        legacy_username: None,
+    }))
 }
 
 type User = (i64, String, String);
@@ -236,19 +251,20 @@ async fn login(
     }
     let (id, name, hash) = user.ok_or_else(login_error)?;
     let db = db.lock().unwrap();
-    let current: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?1 AND password = ?2)",
-        params![id, hash],
-        |r| r.get(0),
-    )?;
-    if !current {
-        return Err(login_error());
-    }
+    let legacy_username = db
+        .query_row(
+            "SELECT legacy_username FROM users WHERE id = ?1 AND password = ?2",
+            params![id, hash],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(login_error)?;
     login_limit::clear(&db, &key)?;
     Ok(Json(Session {
         token: open_session(&db, id)?,
         name,
         account_id: id.to_string(),
+        legacy_username,
     }))
 }
 
@@ -289,7 +305,7 @@ async fn upgrade_legacy(
     let hash = prepare_password(c.new_password).await?;
     let db = db.lock().unwrap();
     let tx = db.unchecked_transaction()?;
-    let changed = tx.execute("UPDATE users SET email = ?1, password = ?2 WHERE id = ?3 AND email IS NULL AND password = ?4", params![email, hash, id, old_hash])
+    let changed = tx.execute("UPDATE users SET email = ?1, password = ?2, legacy_username = name WHERE id = ?3 AND email IS NULL AND password = ?4", params![email, hash, id, old_hash])
         .map_err(unique_email)?;
     if changed == 0 {
         return Err(login_error());
@@ -298,7 +314,12 @@ async fn upgrade_legacy(
     login_limit::clear(&tx, &key)?;
     let token = open_session(&tx, id)?;
     tx.commit()?;
-    Ok(Json(Session { token, name, account_id: id.to_string() }))
+    Ok(Json(Session {
+        token,
+        legacy_username: Some(name.clone()),
+        name,
+        account_id: id.to_string(),
+    }))
 }
 
 pub fn routes() -> Router<Db> {
@@ -394,9 +415,13 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!((unknown.0, unknown.1), (wrong_password.0, wrong_password.1));
-        assert!(login_as("First@EXAMPLE.COM", "八八八八八八八八")
+        let Json(session) = login_as("First@EXAMPLE.COM", "八八八八八八八八")
             .await
-            .is_ok());
+            .unwrap();
+        assert!(serde_json::to_value(session)
+            .unwrap()
+            .get("legacyUsername")
+            .is_none());
         assert!(matches!(
             login_as("First@EXAMPLE.COM", "short12").await,
             Err(ApiError(StatusCode::UNAUTHORIZED, _))
@@ -452,6 +477,22 @@ mod tests {
             upgrade("legacy").await.unwrap_err().0,
             StatusCode::UNAUTHORIZED
         );
+        let Json(login_session) = login(
+            State(db.clone()),
+            peer(),
+            proxies(),
+            Extension(dummy),
+            HeaderMap::new(),
+            Json(Credentials {
+                email: "learner@example.com".into(),
+                password: "long password".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let login_json = serde_json::to_value(login_session).unwrap();
+        assert_eq!(login_json["accountId"], "7");
+        assert_eq!(login_json["legacyUsername"], "Learner");
         let db = db.lock().unwrap();
         headers.insert(
             "authorization",

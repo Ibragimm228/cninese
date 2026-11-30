@@ -16,7 +16,7 @@ const {
   getSentence, getSentenceToken, getUnit, getWord, getWordUnit, loadCourse,
 } = await vite.ssrLoadModule('/src/data/course.ts')
 const { allWords } = await vite.ssrLoadModule('/src/data/curriculum.ts')
-const { exerciseWordIds, generateLesson } = await vite.ssrLoadModule('/src/lib/exercises.ts')
+const { exerciseWordIds, generateLesson, generatePractice } = await vite.ssrLoadModule('/src/lib/exercises.ts')
 const { buildExam, examScore } = await vite.ssrLoadModule('/src/lib/exam.ts')
 const { dueWords, isUnlocked, learnedWords, lessonStatus, wordsBeforeLesson } = await vite.ssrLoadModule('/src/lib/progress.ts')
 
@@ -70,6 +70,19 @@ test('advanced vocabulary is loaded per level; each published HSK list covers ex
     totalLessons += lessons.length
   }
   assert.equal(totalLessons, advancedLessonCount)
+})
+
+test('tone exercises skip syllables without four distinct choices', async () => {
+  const { words, lessons } = await loadCourse(5)
+  const unsupported = words.find((word) => word.hanzi === '嗯')
+  const lesson = lessons.find((item) => item.newWordIds.includes(unsupported.id))
+  const ordinary = allWords.find((word) => word.hanzi === '我')
+  const practice = generatePractice('review', [unsupported, ordinary], { voice: false })
+  const toneQuestions = practice.filter((item) => item.type === 'tone')
+  assert.deepEqual(toneQuestions.map((item) => item.word.id), [ordinary.id])
+  for (const item of [...toneQuestions, ...generateLesson(lesson, { voice: false }).filter((item) => item.type === 'tone')]) {
+    assert.equal(new Set(item.options).size, 4)
+  }
 })
 
 test('advanced placement, SRS and all three mock exam sections use the chosen level', async () => {
