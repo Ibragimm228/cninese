@@ -670,6 +670,41 @@ test('upgrading the same expired username account keeps its unsynced lessons', a
   assert.equal(uploads[0].lessons['u1-l1'].times, 1)
 })
 
+test('email login restores a verified legacy backup after another device upgrades the account', async (t) => {
+  get().reset()
+  const legacyKey = 'moli-account-progress:legacy:learner'
+  const accountKey = 'moli-account-progress:upgraded-account'
+  const sessionKey = 'moli-session'
+  localStorage.setItem(sessionKey, JSON.stringify({ token: 'revoked-username-token', name: 'LEARNER' }))
+  t.after(() => {
+    for (const key of [legacyKey, accountKey, sessionKey, 'moli-account-progress:same-display-name']) localStorage.removeItem(key)
+  })
+  get().completeLesson({ lessonId: 'u1-l1', xp: 15, total: 1, correct: 1, seconds: 10 })
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, { method, headers, body } = {}) => {
+    if (url.endsWith('/api/login')) {
+      return Response.json(JSON.parse(body).email === 'learner@example.com'
+        ? { token: 'upgraded-token', name: 'Learner', accountId: 'upgraded-account', legacyUsername: 'Learner' }
+        : { token: 'other-token', name: 'Learner', accountId: 'same-display-name' })
+    }
+    assert.ok(url.endsWith('/api/progress'))
+    if (headers.Authorization === 'Bearer revoked-username-token') return new Response(null, { status: 401 })
+    const accountId = headers.Authorization === 'Bearer upgraded-token' ? 'upgraded-account' : 'same-display-name'
+    if (method !== 'PUT') return Response.json({ state: { xp: 100, words: {} }, updatedAt: 10, accountId })
+    uploads.push(JSON.parse(body).state)
+    return Response.json({ updatedAt: 11 })
+  })
+  await assert.rejects(pull(), /HTTP 401/)
+  await signIn('login', 'unrelated@example.com', 'new-password')
+  assert.deepEqual(get().lessons, {})
+  assert.ok(localStorage.getItem(legacyKey))
+  localStorage.setItem(accountKey, JSON.stringify({ lessons: { 'u1-l2': { times: 1, bestAccuracy: 1, lastAt: Date.now() } } }))
+  await signIn('login', 'learner@example.com', 'new-password')
+  assert.equal(get().localAccountId, 'upgraded-account')
+  assert.deepEqual(Object.keys(uploads[0].lessons).sort(), ['u1-l1', 'u1-l2'])
+  assert.equal(localStorage.getItem(legacyKey), null)
+})
+
 test('guest progress stays separate from an account backup and comes back on sign-out', async (t) => {
   get().reset()
   const key = 'moli-account-progress:guest-merge-account'

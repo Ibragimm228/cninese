@@ -16,7 +16,7 @@ export const SESSION_EVENT = 'moli-session'
 /** Accounts exist only when the site was built with a server address. */
 export const syncAvailable = !!API
 
-export type Session = { token: string; name: string; accountId?: string }
+export type Session = { token: string; name: string; accountId?: string; legacyUsername?: string }
 export type LeagueRow = { name: string; xp: number; me: boolean; rank: number }
 export type WeeklyLeague = { week: string; tier: number; movement: number; rows: LeagueRow[] }
 export type QuestStatus = { day: string; xp: number; lesson: boolean; claimed: boolean; reward: number }
@@ -290,35 +290,33 @@ export async function pull(mergeOwnedProgress = false): Promise<void> {
 function bindLocalProgress(accountId: string, verifiedLegacyOwner?: string) {
   const current = useApp.getState()
   const currentOwner = current.localAccountId
-  if (currentOwner === accountId) return true
-  if (currentOwner && currentOwner === verifiedLegacyOwner) {
-    const backup = localStorage.getItem(STASH + currentOwner)
-    if (backup !== null) {
-      localStorage.setItem(STASH + accountId, backup)
-      localStorage.removeItem(STASH + currentOwner)
-    }
-    applyUploadState({ localAccountId: accountId })
-    return true
-  }
   const ownStash = localStorage.getItem(STASH + accountId)
   const legacyStash = verifiedLegacyOwner && localStorage.getItem(STASH + verifiedLegacyOwner)
   const backup = ownStash ?? legacyStash
-  if (currentOwner) {
-    stashLocalProgress(currentOwner)
-  } else if (backup) {
-    localStorage.setItem(GUEST_STASH, JSON.stringify(snapshot()))
-  }
-  if (currentOwner || backup) current.reset()
-  if (backup) {
-    if (!ownStash && verifiedLegacyOwner) {
-      localStorage.setItem(STASH + accountId, backup)
-      localStorage.removeItem(STASH + verifiedLegacyOwner)
+  const useCurrent = currentOwner === accountId || (currentOwner !== null && currentOwner === verifiedLegacyOwner)
+  if (!useCurrent) {
+    if (currentOwner) {
+      stashLocalProgress(currentOwner)
+    } else if (backup) {
+      localStorage.setItem(GUEST_STASH, JSON.stringify(snapshot()))
     }
-    restoreLocalProgress(backup, accountId)
-  } else {
+    if (currentOwner || backup) current.reset()
+    if (backup) restoreLocalProgress(backup, accountId)
+  }
+  if (useApp.getState().localAccountId !== accountId) {
     applyUploadState({ localAccountId: accountId })
   }
-  return !!backup
+  if (verifiedLegacyOwner && currentOwner === verifiedLegacyOwner && ownStash) {
+    applyUploadState(mergeProgress(useApp.getState(), JSON.parse(ownStash)))
+  }
+  if (legacyStash && (useCurrent || ownStash)) {
+    applyUploadState(mergeProgress(useApp.getState(), JSON.parse(legacyStash)))
+  }
+  if (verifiedLegacyOwner && (currentOwner === verifiedLegacyOwner || legacyStash)) {
+    stashLocalProgress(accountId)
+    localStorage.removeItem(STASH + verifiedLegacyOwner)
+  }
+  return useCurrent || !!backup
 }
 
 function stashLocalProgress(accountId: string) {
@@ -339,8 +337,9 @@ async function authenticate(path: string, credentials: Record<string, string>, e
   const s = await call<Session>(path, { method: 'POST', body: JSON.stringify(credentials) }, false)
   const previous = session()
   if (previous && !useApp.getState().localAccountId) applyUploadState({ localAccountId: sessionOwner(previous) })
+  const legacyUsername = s.legacyUsername ?? (path === '/api/upgrade-legacy' ? s.name : undefined)
   const mergeOwnedProgress = s.accountId
-    ? bindLocalProgress(s.accountId, path === '/api/upgrade-legacy' ? legacyOwner(s.name) : undefined)
+    ? bindLocalProgress(s.accountId, legacyUsername ? legacyOwner(legacyUsername) : undefined)
     : false
   localStorage.setItem(KEY, JSON.stringify(s))
   owner = s.token
