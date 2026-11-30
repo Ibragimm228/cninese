@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from lib import TAU, ball, lin, loft, merge, norm, oval, smooth, spline, text_shape
+from lib import TAU, lin, loft, merge, norm, oval, smooth, spline, text_shape, tube
 
 
 def pipe(path, r, k=8, closed=True):
@@ -45,9 +45,23 @@ def with_sway(skin, bone, y_hi, y_lo):
 
 
 def tufts(path, r, seed=1, squash=(1, 0.8, 1)):
-    """Fur: a row of overlapping puffs."""
+    """Overlapping locks of pelt, tapering to small outward-curved points."""
     rnd = np.random.RandomState(seed)
-    return merge(*[ball(p + rnd.uniform(-0.2, 0.2, 3) * r, r * rnd.uniform(0.85, 1.2), 12, 7, squash) for p in np.asarray(path)])
+    path = np.asarray(path)
+    clumps = []
+    for p in path:
+        out = p - path.mean(axis=0)
+        out[1] = 0
+        out = norm(out)
+        a = r * rnd.uniform(0.72, 1.18)
+        start = p - out * a * 0.13 + [0, a * 0.47, 0]
+        end = p + out * a * rnd.uniform(0.65, 0.97) - [0, a * rnd.uniform(0.69, 1.24), 0]
+        end += rnd.uniform(-0.2, 0.2, 3) * a
+        clumps.append(tube([(start, a * 0.70 * squash[0], a * 0.7 * squash[2]),
+                            (p + out * a * 0.3, a * 0.78 * squash[0], a * 0.73 * squash[2]),
+                            (p + out * a * 0.57 - [0, a * 0.4, 0], a * 0.58, a * 0.48),
+                            (end, a * 0.075, a * 0.04)], 10, 8))
+    return merge(*clumps)
 
 
 class Body:
@@ -59,17 +73,35 @@ class Body:
         self.y0, self.y1, self.p = st[0, 0], st[-1, 0], p
 
     def add(self, m, mat, skin, y0=None, y1=None, color=None, n=56, rows=36, caps=(True, False), subdiv=2, ripple=None,
-            inflate=0.0, group='body', post=None):
+            inflate=0.0, group='body', post=None, opening=None, thickness=0.0):
         y0, y1 = self.y0 if y0 is None else y0, self.y1 if y1 is None else y1
-        a = np.arange(n) / n * TAU
         rings = []
         for y in np.linspace(y0, y1, rows):
             rx, rz, cz = self.f(y)
+            edge = opening(y) if opening else 0.0
+            a = np.linspace(edge, TAU - edge, n, endpoint=bool(opening))
             o = oval(rx + inflate, rz + inflate, n, self.p)
+            if opening:
+                o = np.stack([np.sign(t) * np.abs(t) ** (2 / self.p) * r
+                              for t, r in ((np.sin(a), rx + inflate), (np.cos(a), rz + inflate))], axis=1)
             if ripple:
                 # pleats that deepen towards the hem
                 o = o * (1 + ripple[1] * (y1 - y) / (y1 - y0) * np.cos(ripple[0] * a))[:, None]
-            rings.append(np.column_stack([o[:, 0], np.full(n, y), cz + o[:, 1]]))
+            outer = np.column_stack([o[:, 0], np.full(n, y), cz + o[:, 1]])
+            if opening and thickness:
+                inward = norm(o[::-1])
+                inner = outer[::-1] - np.column_stack([inward[:, 0], np.zeros(n), inward[:, 1]]) * thickness
+                outer = np.concatenate([outer, inner])
+            rings.append(outer)
+        if thickness and not opening:
+            def inner(r, delta):
+                q = r.copy()
+                xz = q[:, [0, 2]]
+                q[:, [0, 2]] -= norm(xz - xz.mean(axis=0)) * thickness
+                q[:, 1] += delta
+                return q
+            rings = [inner(rings[0], thickness * 2), inner(rings[0], 0.0), *rings,
+                     inner(rings[-1], 0.0), inner(rings[-1], -thickness * 2)]
         def shade(p, col):
             out = col.copy()
             if ripple:
@@ -79,7 +111,7 @@ class Body:
                 depth = (y1 - p[:, 1]) / (y1 - y0)
                 out[(np.cos(ripple[0] * ang) < -0.35 - 0.5 * (1 - depth)) & (depth > 0.18), :3] *= np.array([0.66, 0.62, 0.8])
             return post(p, out) if post else out
-        m.add(group, loft(np.array(rings), True, caps), mat, skin, color=color, subdiv=subdiv, post=shade)
+        m.add(group, loft(np.array(rings), not opening or bool(thickness), caps), mat, skin, color=color, subdiv=subdiv, post=shade)
 
     def z(self, x, y, sign=1, off=0.006):
         rx, rz, cz = self.f(np.clip(y, self.y0, self.y1)).T

@@ -247,6 +247,7 @@ class Model:
         self.bones = {}
         self.parts = []
         self.materials = {}
+        self.fit = None
         for o in list(bpy.data.objects):
             bpy.data.objects.remove(o, do_unlink=True)
         for block in (bpy.data.meshes, bpy.data.materials, bpy.data.armatures):
@@ -351,6 +352,11 @@ class Model:
             idx = np.nonzero(w > 1e-3)[0]
             for i in idx:
                 g.add([int(i)], float(w[i]), 'REPLACE')
+        if self.fit:
+            points = self.fit(p, part['group'])
+            co = points[:, [0, 2, 1]] * [1, -1, 1]
+            me.vertices.foreach_set('co', np.ascontiguousarray(co).reshape(-1))
+            me.update()
         return obj, p
 
     def bvh(self, shape, subdiv=0):
@@ -386,6 +392,8 @@ class Model:
         bpy.ops.object.mode_set(mode='EDIT')
         made = {}
         for name, (pos, parent) in self.bones.items():
+            if self.fit:
+                pos = self.fit(pos[None, :], name if name == 'prop' else None)[0]
             b = arm.edit_bones.new(name)
             b.head = (pos[0], -pos[2], pos[1])
             b.tail = (pos[0], -pos[2], pos[1] + 0.08)

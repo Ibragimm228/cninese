@@ -240,10 +240,10 @@ export class ChibiStage {
   /** Pulls the camera back just far enough to fit the cast in both directions. */
   private frame() {
     const tan = Math.tan(THREE.MathUtils.degToRad(13))
-    const fitHeight = 4.1 / (2 * tan)
+    const fitHeight = 4.55 / (2 * tan)
     const fitWidth = this.span / (2 * tan * this.camera.aspect)
-    this.camera.position.set(0, 2.0, Math.max(fitHeight, fitWidth) / (this.options.zoom ?? 1))
-    this.camera.lookAt(0, 1.6, 0)
+    this.camera.position.set(0, 2.15, Math.max(fitHeight, fitWidth) / (this.options.zoom ?? 1))
+    this.camera.lookAt(0, 1.79, 0)
   }
 
   private resize() {

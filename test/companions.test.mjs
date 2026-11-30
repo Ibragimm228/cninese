@@ -977,6 +977,21 @@ test('the companions have dialogue reactions and both rigged LODs', async () => 
         assert.ok(model.nodes.some((node) => node.name === name), `${name} is present in ${id}${suffix}`)
       }
       assert.ok(model.skins.length)
+      const jointNames = new Set(model.skins.flatMap((skin) => skin.joints.map((joint) => model.nodes[joint].name)))
+      for (const name of ['hips', 'spine', 'chest', 'neck', 'head', 'eyes', 'brows', 'prop',
+        'upperarm_L', 'upperarm_R', 'forearm_L', 'forearm_R', 'hand_L', 'hand_R',
+        'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'foot_L', 'foot_R']) {
+        assert.ok(jointNames.has(name), `${name} is a skin joint in ${id}${suffix}`)
+      }
+      const body = model.meshes.find((mesh) => mesh.name === 'body')
+      const bounds = body.primitives.map((primitive) => model.accessors[primitive.attributes.POSITION])
+      const faceIndex = body.primitives.findIndex((primitive) => model.materials[primitive.material].extras?.kind === 'face')
+      assert.ok(faceIndex >= 0, `${id}${suffix} has dedicated face shading`)
+      const face = bounds[faceIndex]
+      const floor = Math.min(...bounds.map((accessor) => accessor.min[1]))
+      const heads = (face.max[1] - floor) / (face.max[1] - face.min[1])
+      const target = { kuroko: 6.75, chrollo: 7, ichigo: 6.75, anya: 4.5 }[id]
+      assert.ok(Math.abs(heads - target) < 0.35, `${id}${suffix} is ${heads.toFixed(2)} heads tall`)
       assert.ok(model.extensionsUsed.includes('KHR_draco_mesh_compression'))
       assert.ok(model.materials.some((material) => material.name === 'hair' && material.extras.outline))
       if (id === 'anya') assert.equal(model.materials.find((material) => material.name === 'ink_soft')?.alphaMode, 'BLEND')

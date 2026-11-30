@@ -15,7 +15,7 @@ DRESS, GOLD = '#26242e', '#f0c14a'
 def build(lod=0):
     m = Model('anya', lod)
     b = dict(A.BUILD, ankle=0.12, knee=0.56, hip=1.03, waist=1.23, chest=1.5, shoulder=1.7, neck=1.8, head=2.3,
-             hip_x=0.092, shoulder_x=0.235, upper=0.34, fore=0.31, head_scale=1.1)
+             hip_x=0.108, shoulder_x=0.235, upper=0.34, fore=0.31, head_scale=1.1)
     A.skeleton(m, b)
     m.bone('sway_skirt', (0, 1.05, 0), 'hips')
     m.material('skin', SKIN, shade=SKIN_SHADE, tint='#ffd3c8')
@@ -27,11 +27,11 @@ def build(lod=0):
     m.material('gold', GOLD)
     m.material('ribbon', '#a92336', tint='#e4a0b2')
     m.material('nut', '#d9a968')
-    to_world, tree = A.build_head(m, b)
+    to_world, tree = A.build_head(m, b, SKIN)
     face = A.Face(m, to_world, tree, b['head_scale'])
-    eye = dict(x=0.132, y=-0.07, w=0.168, up=0.088, lo=0.072, pu=2.2, qu=2.0, pl=2.2, ql=2.0, skew=0.03, slant=-0.03,
-               lash='#5a2f3c', lash_w=0.018, wing=(0.02, 0.0), lower=0.5, lashes=[(0.55, 0.03, 0.9), (0.8, 0.028, 1.2)],
-               iris=dict(rx=0.062, ry=0.076, dy=0.004, top='#1f7d5c', mid='#4cc48f', low='#c8f7d8', ring='#145a42', glow='#e6fff0', pupil=0.4, pupil_color='#0f4532',
+    eye = dict(x=0.133, y=-0.071, w=0.181, up=0.091, lo=0.074, pu=2.0, qu=1.92, pl=2.0, ql=1.9, skew=0.04, slant=-0.04,
+               lash='#492535', lash_w=0.022, wing=(0.024, 0.005), lower=0.55, lashes=[(0.52, 0.026, 0.85), (0.77, 0.03, 1.15)],
+               iris=dict(rx=0.067, ry=0.080, dy=0.002, top='#1d694a', mid='#59ad67', low='#e1f7af', ring='#164333', glow='#efffce', pupil=0.37, pupil_color='#122c25',
                          lights=[(-0.36, 0.42, 0.3, 0.85), (0.42, -0.42, 0.15, 1.0), (0.1, 0.62, 0.08, 1.0)]))
     A.draw_eyes(face, eye)
     A.draw_brows(face, eye, dict(len=0.08, gap=0.04, w=0.011, color='#d77a9f', arch=0.008, in_y=0.0, out_y=-0.004))
@@ -41,7 +41,7 @@ def build(lod=0):
     A.fringe_shadow(face, FRINGE, SKIN, drop=0.04)
     hair(m, to_world)
     outfit(m, b)
-    return m
+    return A.fit_figure(m, b)
 
 
 FRINGE = [(-56, 14, 0.16), (-42, 17, 0.16), (-28, 19, 0.16), (-14, 21, 0.15), (-2, 26, 0.12), (10, 21, 0.15), (24, 19, 0.16), (38, 17, 0.16), (52, 14, 0.16)]
@@ -54,18 +54,18 @@ def hair(m, to_world):
     # blunt fringe, parted a little off-centre
     for yaw, tip, wd in FRINGE:
         A.lock(m, 'hair', to_world, [(yaw * 0.5, 76, 1.06), (yaw * 0.85, 54, 1.14), (yaw, 34, 1.14), (yaw + rnd.uniform(-2, 2), tip, 1.09)], wd, 0.045, colors=cols, tip_p=3.0)
-    # the bob: long clumps from the crown to the jaw, tips tucking under
+    # The bob tapers inward at the shoulders, with longer clumps framing the cheeks.
     for i, yaw in enumerate(np.linspace(60, 300, 19)):
         back = max(0.0, -math.cos(math.radians(yaw)))
-        end = -52 - 8 * back + rnd.uniform(-3, 3)
+        end = -55 - 10 * back + rnd.uniform(-3, 3)
         A.lock(m, 'hair', to_world, [(yaw * 0.97 + 5, 86, 1.05), (yaw, 58, 1.19), (yaw, 20, 1.24), (yaw, -22, 1.26), (yaw + rnd.uniform(-3, 3), end, 1.12)],
-               0.25, 0.06, colors=cols, n=26, tip_p=2.6)
+               0.25, 0.055, colors=cols, n=24, tip_p=2.35)
     # face-framing locks, longer, curving in to the chin
     for s in (1, -1):
         A.lock(m, 'hair', to_world, [(s * 58, 60, 1.1), (s * 68, 26, 1.17), (s * 70, -14, 1.14), (s * 62, -50, 1.06)], 0.15, 0.045, colors=cols, n=22, tip_p=2.2)
         A.lock(m, 'hair', to_world, [(s * 70, 62, 1.12), (s * 82, 24, 1.22), (s * 84, -20, 1.22), (s * 78, -56, 1.12)], 0.2, 0.05, colors=cols, n=22, tip_p=2.4)
         # horn ornaments: black cones with a gold band
-        base, tip = A.shell(to_world, np.array([s * 52.0]), np.array([58.0]), np.array([1.1]))[0], A.shell(to_world, np.array([s * 60.0]), np.array([64.0]), np.array([1.62]))[0]
+        base, tip = A.shell(to_world, np.array([s * 55.0]), np.array([55.0]), np.array([1.16]))[0], A.shell(to_world, np.array([s * 63.0]), np.array([63.0]), np.array([1.69]))[0]
         d = tip - base
         m.add('hair', tube([(base, 0.058, 0.058), (base + d * 0.3, 0.05, 0.05), (base + d * 0.75, 0.026, 0.026), (tip, 0.004, 0.004)], 16, 12), 'black', rigid('head'))
         a = np.linspace(0, math.tau, 20, endpoint=False)
@@ -94,7 +94,8 @@ def outfit(m, b):
     for s in (1, -1):
         for sg in (1, -1):
             marks += fan(dress, (s * 0.13, 1.27), [(s * 0.05, 1.36), (s * 0.08, 1.44)], 0.013, sg) + fan(dress, (s * 0.16, 1.6), [(s * 0.09, 1.5)], 0.014, sg)
-    dress.add(m, 'dress', skin, color=paint, n=128, rows=56, subdiv=1, ripple=(12, 0.07), post=folds(marks, (1.9, 1.85, 2.3)))
+    dress.add(m, 'dress', skin, color=paint, n=104, rows=48, subdiv=1, caps=(False, False),
+              ripple=(12, 0.08), post=folds(marks, (1.9, 1.85, 2.3)), thickness=0.01)
     # petticoat peeking out under the hem
     under = Body([(0.82, 0.34, 0.31, 0.0), (1.0, 0.25, 0.22, 0.0)])
     under.add(m, 'white', skin, n=96, rows=8, caps=(True, False), subdiv=1, ripple=(12, 0.05))
@@ -124,11 +125,12 @@ def outfit(m, b):
         at = np.array([s * j['ankle'][0], 0.0, j['ankle'][2]])
         yaw = (0, s * 0.12, 0)
         foot = rigid(f'foot_{n}')
-        v, fc = A.shoe_shape(0.3, 0.092, 0.15, -0.1, y0=0.02, toe_h=0.6)
-        m.add('body', (transform(v, at, yaw), fc), 'white', foot, subdiv=2)
-        v, fc = A.shoe_shape(0.31, 0.092, 0.15, -0.105, inflate=0.01, top=0.52)
+        v, fc = A.shoe_shape(0.316, 0.090, 0.136, -0.106, y0=0.018, toe_h=0.58)
+        v[:, 1] *= np.where((v[:, 2] > -0.05) & (v[:, 2] < 0.065), 0.84, 1.0)
         m.add('body', (transform(v, at, yaw), fc), 'black', foot, subdiv=2)
-        strap = np.array([[-0.07, 0.07, 0.02], [-0.045, 0.125, 0.03], [0.0, 0.142, 0.035], [0.045, 0.125, 0.03], [0.07, 0.07, 0.02]])
+        v, fc = A.shoe_shape(0.322, 0.093, 0.143, -0.109, top=0.14)
+        m.add('body', (transform(v, at, yaw), fc), 'black', foot, subdiv=1)
+        strap = np.array([[-0.078, 0.071, 0.019], [-0.049, 0.117, 0.03], [0.0, 0.132, 0.032], [0.049, 0.117, 0.03], [0.078, 0.071, 0.019]])
         m.add('body', pipe(transform(A.curve(strap, 12), at, yaw), 0.012, 6, False), 'black', foot)
         m.add('body', ball(transform(np.array([[s * 0.066, 0.1, 0.027]]), at, yaw)[0], 0.014, 10, 6), 'gold', foot)
     # peanut in the right hand

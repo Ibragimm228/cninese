@@ -14,6 +14,40 @@ BUILD = dict(
     hip_x=0.105, shoulder_x=0.3, arm_tilt=math.radians(13), upper=0.41, fore=0.38, head_scale=1.0,
 )
 
+FITS = {
+    # Floor, ankle, knee, hips, waist, chest, shoulder, collar, chin, skull center.
+    'kuroko': ((0, 0.14, 0.85, 1.54, 1.80, 2.15, 2.51, 2.66, 2.75, 2.99), 0.92, 0.96),
+    'chrollo': ((0, 0.15, 0.87, 1.56, 1.83, 2.19, 2.54, 2.70, 2.78, 3.01), 0.95, 1.00),
+    'ichigo': ((0, 0.14, 0.84, 1.52, 1.76, 2.13, 2.51, 2.65, 2.75, 2.99), 1.03, 1.09),
+    'anya': ((0, 0.13, 0.61, 1.12, 1.39, 1.62, 1.92, 2.03, 2.10, 2.40), 0.92, 1.02),
+}
+
+
+def fit_figure(m, b, world_prop=False):
+    """Fit the authored garment, skin and bind poses to one anatomical profile."""
+    dst, frame, shoulder = FITS[m.name]
+    chin = b['head'] - 0.36 * b['head_scale']
+    src = [0, b['ankle'], b['knee'], b['hip'], b['waist'], b['chest'], b['shoulder'], b['neck'], chin]
+    skull = (dst[-1] - dst[-2]) / (b['head'] - chin)
+    skull_width = skull * (0.9 if m.name != 'anya' else 1.06)
+    span = spline(src, [frame, frame, frame, frame * 1.1, frame, shoulder, shoulder, 0.86, skull_width])
+    depth = spline(src, [0.95, 0.96, 0.95, 1.0, 0.91, 1.03, 1.0, 0.89, skull])
+    height = spline(src + [b['head']], dst)
+    anchor = m.bones['prop'][0]
+
+    def body(p):
+        x, y, z = p.T
+        q_y = np.where(y < chin, height(y), dst[-1] + (y - b['head']) * skull)
+        return np.stack((x * span(y), q_y, z * depth(y)), axis=1)
+
+    def fit(p, group):
+        if group == 'prop':
+            return p if world_prop else body(anchor[None, :]) + (p - anchor) * frame
+        return body(p)
+
+    m.fit = fit
+    return m
+
 
 def joints(b):
     """Joint positions for one side (+x); mirror x for the other."""
@@ -87,30 +121,51 @@ def head_point(a, y, inflate=0.0):
     return np.stack([x, y + np.zeros_like(x), z], axis=-1)
 
 
-def head_shape(n=64, rows=44, nose=0.03):
+HEAD_SCULPTS = {
+    # Lower-jaw width, cheek plane, brow width, bridge and nose projection.
+    'kuroko': (0.90, 0.98, 1.0, 0.020, 0.034),
+    'chrollo': (0.97, 1.03, 0.98, 0.027, 0.042),
+    'ichigo': (0.87, 1.08, 1.02, 0.024, 0.047),
+    'anya': (1.13, 1.02, 1.02, 0.007, 0.022),
+}
+
+
+def head_shape(name, n=56, rows=36):
     ys = -0.36 * np.cos(np.linspace(0.02, 0.98, rows) * math.pi) * (1 - 1e-3)
     a = np.arange(n) / n * TAU
     rings = np.array([head_point(a, y) for y in ys])
     v, f = loft(rings)
-    # a small anime nose: a soft point just below the eye line
-    front = np.clip(v[:, 2] / 0.3, 0, 1)
-    bump = np.exp(-((v[:, 0] / 0.032) ** 2 + ((v[:, 1] + 0.15) / 0.04) ** 2)) * front
-    v[:, 2] += bump * nose
-    v[:, 1] -= bump * nose * 0.25
-    # cheeks swell a little, the eye line sits slightly in
-    cheek = np.exp(-(((np.abs(v[:, 0]) - 0.17) / 0.09) ** 2 + ((v[:, 1] + 0.19) / 0.08) ** 2)) * front
-    v[:, 2] += cheek * 0.012
+    jaw, cheek, brow, bridge, nose = HEAD_SCULPTS[name]
+    x, y, z = v.T.copy()
+    v[:, 0] *= spline([-0.36, -0.24, -0.14, 0.025, 0.36], [jaw, jaw, cheek, brow, 1])(y)
+    front = smooth(0.04, 0.3, z)
+    tip = np.exp(-((x / 0.042) ** 2 + ((y + 0.147) / 0.036) ** 2))
+    dorsum = np.exp(-((x / 0.036) ** 2 + ((y + 0.095) / 0.067) ** 2))
+    muzzle = np.exp(-((x / 0.105) ** 2 + ((y + 0.239) / 0.052) ** 2))
+    socket = np.exp(-(((np.abs(x) - 0.125) / 0.083) ** 2 + ((y + 0.055) / 0.051) ** 2))
+    v[:, 2] += front * (nose * tip + bridge * dorsum + 0.012 * muzzle - 0.011 * socket)
+    v[:, 1] -= front * tip * nose * 0.2
     return v, f
 
 
-def build_head(m, b, skin='skin', ears=True):
+def build_head(m, b, base_color, skin='skin', ears=True):
     """Adds head, ears and neck. Returns (to_world, tree) for drawing the face."""
     hs = b['head_scale']
     c = np.array([0, b['head'], 0.02])
     to_world = lambda p: np.asarray(p, dtype=float) * hs + c  # noqa: E731
-    v, f = head_shape()
-    m.add('body', (to_world(v), f), skin, rigid('head'), subdiv=2)
-    tree = m.bvh((to_world(v), f), subdiv=2)
+    v, f = head_shape(m.name)
+    m.material('face_skin', '#ffffff', kind='face', tint='#eec4ba')
+    base = lin(base_color)
+
+    def planes(p):
+        x, y, z = ((p - c) / hs).T
+        brow = 0.17 * np.exp(-(((np.abs(x) - 0.126) / 0.11) ** 2 + ((y - 0.008) / 0.035) ** 2))
+        nose = 0.48 * np.exp(-(((x - 0.019) / 0.028) ** 2 + ((y + 0.159) / 0.035) ** 2))
+        chin = 0.4 * smooth(-0.26, -0.36, y)
+        return mixc(base, base * lin('#f2b99f'), (brow + nose + chin) * smooth(0.10, 0.28, z))
+
+    m.add('body', (to_world(v), f), 'face_skin', rigid('head'), color=planes, subdiv=2)
+    tree = m.bvh((to_world(v), f), subdiv=max(0, 2 - m.lod))
     if ears:
         for s in (1, -1):
             ear = ball((0, 0, 0), 1, 20, 12, (0.03, 0.085, 0.055))
@@ -119,8 +174,10 @@ def build_head(m, b, skin='skin', ears=True):
             inner = ball((0, 0, 0), 1, 16, 10, (0.012, 0.055, 0.032))
             inner = (transform(inner[0], (s * 0.312, -0.07, 0.0), (0.12, s * 0.5, -s * 0.12)), inner[1])
             m.add('body', (to_world(inner[0]), inner[1]), 'skin_shade', rigid('head'), subdiv=1)
-    neck = tube([((0, b['neck'] - 0.1, -0.015), 0.1, 0.095), ((0, b['neck'] + 0.03, 0.0), 0.085, 0.085),
-                 ((0, c[1] - 0.26 * hs, 0.02), 0.082, 0.085), ((0, c[1] - 0.16 * hs, 0.03), 0.08, 0.08)], 24)
+    neck_w = 0.094 if m.name == 'anya' else (0.111 if m.name == 'ichigo' else 0.102)
+    neck = tube([((0, b['neck'] - 0.12, -0.035), neck_w * 1.38, 0.112), ((0, b['neck'], -0.005), neck_w, 0.099),
+                 ((0, c[1] - 0.33 * hs, -0.028), neck_w * 0.95, 0.089),
+                 ((0, c[1] - 0.24 * hs, -0.031), neck_w, 0.081)], 24)
     # the chin's shadow on the neck, painted so it reads from every angle
     chin = lambda p: np.where(((p[:, 1] > b['neck'] - 0.045 + 6.0 * p[:, 0] ** 2) & (p[:, 2] > -0.03))[:, None], lin('#ffd3c8'), np.ones(4))  # noqa: E731
     m.add('body', neck, skin, torso_skin(b, 0.05), color=chin, subdiv=2)
@@ -410,7 +467,7 @@ def arm(m, b, side, skin='skin', group='body', r=(0.078, 0.066, 0.06, 0.047), sh
             k = (np.abs(s - at - 0.018 * np.sin(ang * 2 + ph)) < w * np.clip(np.cos(ang - ph), 0, 1) ** 0.5)
             out[k, :3] *= FOLD
         return out
-    m.add(group, tube(st, 32, 40), skin, arm_skin(b, side), subdiv=2, post=creases if skin != 'skin' else None)
+    m.add(group, tube(st, 24, 28), skin, arm_skin(b, side), subdiv=2, post=creases if skin != 'skin' else None)
 
 
 def finger(base, d, inward, length, r, curl, spread=0.0, n=10, k=12, side_axis=None):
@@ -451,7 +508,7 @@ def hand(m, b, side, pose='relaxed', skin='skin', group='body', scale=1.0, nails
     lengths = [0.108, 0.118, 0.11, 0.09]
     for i in range(4):
         z = 0.046 - i * 0.0285
-        base = np.array([-0.002, -0.128 + abs(i - 1.2) * -0.0 - (0.006 if i == 3 else 0), z + 0.004])
+        base = np.array([-0.002, -0.136 + abs(i - 1.2) * 0.008, z + 0.004])
         shapes.append(finger(base, d, inward, lengths[i], 0.0145 - (0.0015 if i == 3 else 0), curls[i], spread=(1.5 - i) * 0.07 * (0.3 if pose in ('fist', 'grip') else 1), side_axis=fwd))
         if nails:
             tipv = shapes[-1][0]

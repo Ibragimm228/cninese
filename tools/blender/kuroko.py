@@ -13,20 +13,21 @@ HAIR, HAIR_TIP, HAIR_DARK = '#8fd0f2', '#bfe8fb', '#5fa9d6'
 
 def build(lod=0):
     m = Model('kuroko', lod)
-    b = dict(A.BUILD)
+    b = dict(A.BUILD, hip_x=0.114, shoulder_x=0.281)
     A.skeleton(m, b)
     m.material('skin', SKIN, shade=SKIN_SHADE, tint='#ffd3c8')
     m.material('skin_shade', SKIN_SHADE, tint='#ffd3c8')
     m.material('hair', '#ffffff', shade=HAIR_DARK, gloss=0.6)
-    to_world, tree = A.build_head(m, b)
+    to_world, tree = A.build_head(m, b, SKIN)
     face = A.Face(m, to_world, tree)
-    eye = dict(x=0.126, y=-0.055, w=0.156, up=0.055, lo=0.042, pu=2.7, qu=2.0, pl=2.2, ql=1.9, skew=0.05, slant=-0.06,
-               lash='#27425e', lash_w=0.017, wing=(0.016, -0.004), lower=0.45, crease_color='#e0a590',
-               iris=dict(rx=0.046, ry=0.052, dy=0.003, top='#2f6fb5', mid='#5fb4ee', low='#bdeaff', ring='#1f4f8c', glow='#e2f7ff', pupil=0.43, pupil_color='#163a66'))
+    eye = dict(x=0.129, y=-0.054, w=0.165, up=0.044, lo=0.039, pu=3.4, qu=2.0, pl=2.1, ql=1.8, skew=0.07, slant=-0.035,
+               lash='#27425e', lash_w=0.016, wing=(0.017, -0.004), lower=0.42, crease_color='#deaa9c',
+               iris=dict(rx=0.039, ry=0.045, dy=0.003, top='#326c9e', mid='#62b6e5', low='#c6ecff', ring='#255784', glow='#e2f7ff', pupil=0.45, pupil_color='#123653',
+                         lights=[(-0.32, 0.45, 0.24, 0.82), (0.42, -0.46, 0.10, 1.0)]))
     A.draw_eyes(face, eye)
     A.draw_brows(face, eye, dict(len=0.11, gap=0.045, w=0.012, color='#6aa9cf', arch=0.004, in_y=-0.004, out_y=-0.006))
     A.draw_mouth(face, dict(y=-0.243, w=0.05, bend=0.001, color='#a8584f'))
-    A.draw_nose(face)
+    A.draw_nose(face, color='#bf8e80', w=0.017)
     A.fringe_shadow(face, FRINGE, SKIN)
     hair(m, to_world)
     m.material('jersey', '#ffffff', shade='#c9cfe6')
@@ -39,7 +40,7 @@ def build(lod=0):
     for s in (1, -1):
         n = 'L' if s > 0 else 'R'
         f = np.array([s, 1, 1])
-        A.arm(m, b, s)
+        A.arm(m, b, s, r=(0.080, 0.061, 0.059, 0.044))
         A.hand(m, b, s, 'point' if s < 0 else 'relaxed')
         A.leg(m, b, s, top=0.95, bottom=b['ankle'] + 0.2)
         A.leg(m, b, s, mat='jersey', r=(0.118, 0.1, 0.073, 0.086, 0.058), top=b['ankle'] + 0.27, bottom=b['ankle'] - 0.02)
@@ -55,10 +56,12 @@ def build(lod=0):
         sh = j['shoulder'] * f
         a = np.linspace(0, math.tau, 40, endpoint=False)
         ring = sh + np.stack([s * (-0.03 - 0.035 * np.cos(a)), -0.035 + 0.082 * np.cos(a), 0.088 * np.sin(a)], axis=1)
-        m.add('body', pipe(ring, 0.014), 'black', rigid('chest'))
+        shoulder_skin = A.arm_skin(b, s, blend=0.08)
+        m.add('body', pipe(ring, 0.013), 'black', shoulder_skin)
+        m.add('body', pipe(ring + [-s * 0.013, 0, 0], 0.006), 'red', shoulder_skin, subdiv=0)
     uniform(m, b)
     basketball(m, b)
-    return m
+    return A.fit_figure(m, b)
 
 
 TY = [1.2, 1.33, 1.56, 1.88, 2.02, 2.09, 2.15, 2.2]
@@ -110,7 +113,7 @@ def uniform(m, b):
         v, f = text_shape(s, size, bold)
         px, py = x + v[:, 0] * sg, y + v[:, 1]
         m.add('body', (np.stack([px, py, front(px, py, sg, 0.007)], axis=1), f), 'print', skin, subdiv=0, keep_normals=(0, 0, sg))
-    text('SEIRIN', 0, 1.915, 0.058, 1)
+    text('SEIRIN', 0, 1.915, 0.082, 1, 0.026)
     text('11', 0, 1.72, 0.24, 1, 0.035)
     text('11', 0, 1.74, 0.32, -1, 0.035)
     text('KUROKO', 0, 1.99, 0.05, -1)
@@ -169,20 +172,24 @@ def shoe(m, b, s):
         c[(q[:, 2] > 0.02) & (q[:, 2] < 0.1) & (q[:, 1] > 0.035) & (q[:, 1] < 0.1) & (np.abs(q[:, 0]) > 0.05)] = lin('#2b6fd0')
         c[(q[:, 2] < -0.075) & (q[:, 1] > 0.05)] = lin('#2b6fd0')
         return c
-    v, f = A.shoe_shape(0.36, 0.105, 0.2, -0.12, y0=0.02)
+    v, f = A.shoe_shape(0.38, 0.100, 0.184, -0.13, y0=0.02, toe_h=0.42)
     m.add('body', (transform(v, at, yaw), f), 'jersey', skin, color=paint, subdiv=2)
-    v, f = A.shoe_shape(0.37, 0.105, 0.2, -0.125, inflate=0.008, top=0.2)
+    v, f = A.shoe_shape(0.388, 0.100, 0.184, -0.134, inflate=0.008, top=0.2)
     m.add('body', (transform(v, at, yaw), f), 'black', skin, subdiv=1)
-    v, f = A.shoe_shape(0.372, 0.105, 0.2, -0.126, inflate=0.011, top=0.07)
+    v, f = A.shoe_shape(0.390, 0.100, 0.184, -0.135, inflate=0.011, top=0.07)
     m.add('body', (transform(v, at, yaw), f), 'sole', skin, subdiv=1)
     # cuff and laces
     a = np.linspace(0, math.tau, 28, endpoint=False)
     cuff = np.stack([0.07 * np.sin(a), 0.2 + 0.012 * np.cos(a), -0.02 + 0.085 * np.cos(a)], axis=1)
     m.add('body', pipe(transform(cuff, at, yaw), 0.013), 'black', skin)
-    for i in range(4):
-        z, y = 0.055 + i * 0.03, 0.172 - i * 0.021
-        bar = np.array([[-0.034, y - 0.012, z], [-0.017, y, z], [0.0, y + 0.004, z], [0.017, y, z], [0.034, y - 0.012, z]])
-        m.add('body', pipe(transform(bar, at, yaw), 0.0075, 6, False), 'black', skin)
+    for i in range(5):
+        z, y = 0.037 + i * 0.025, 0.17 - i * 0.019
+        bar = np.array([[-0.041, y - 0.012, z - 0.012], [0.0, y + 0.005, z], [0.041, y - 0.011, z + 0.012]])
+        m.add('body', pipe(transform(curve(bar, 8), at, yaw), 0.005, 6, False), 'black', skin, subdiv=0)
+    for sgn in (-1, 1):
+        accent = np.array([[sgn * 0.078, 0.09, -0.07], [sgn * 0.094, 0.072, 0.005],
+                           [sgn * 0.102, 0.052, 0.07], [sgn * 0.091, 0.043, 0.127]])
+        m.add('body', pipe(transform(curve(accent, 16), at, yaw), 0.009, 6, False), 'sole', skin, subdiv=0)
 
 
 def basketball(m, b):
@@ -214,7 +221,8 @@ def pipe_on_ball(p, c, w=0.007):
     return loft(rows, closed=False)
 
 
-FRINGE = [(-58, 6, 0.15), (-44, 14, 0.14), (-30, 4, 0.15), (-15, 12, 0.13), (-2, -6, 0.15), (13, 9, 0.13), (27, 2, 0.15), (41, 13, 0.14), (56, 5, 0.15)]
+FRINGE = [(-67, 5, 0.12), (-54, 10, 0.15), (-40, 14, 0.13), (-26, 17, 0.13), (-13, 21, 0.10),
+          (1, 13, 0.11), (12, -3, 0.15), (25, 1, 0.13), (38, 5, 0.15), (52, -4, 0.15), (64, 3, 0.13)]
 
 
 def hair(m, to_world):
@@ -223,14 +231,19 @@ def hair(m, to_world):
     cols = (HAIR, HAIR_TIP)
     # fringe: jagged spikes over the forehead, the longest between the eyes
     for yaw, tip, wd in FRINGE:
-        A.lock(m, 'hair', to_world, [(yaw * 0.5, 74, 1.06), (yaw * 0.8, 52, 1.13), (yaw, 30, 1.13), (yaw + rnd.uniform(-5, 5), tip, 1.09)], wd, 0.04, colors=cols)
+        root = yaw * 0.65 - 24
+        A.lock(m, 'hair', to_world, [(root, 72, 1.06), (root * 0.48 + yaw * 0.52, 46, 1.12),
+                                    (yaw - 6, 26, 1.14), (yaw + rnd.uniform(-2, 5), tip, 1.115)],
+               wd, 0.039, colors=cols, tip_p=1.4, split=0)
     # crown: long clumps that fall in every direction and kick out at the tips
     for i, yaw in enumerate(np.linspace(-180, 180, 17)[:-1] + 11):
         front_k = max(0.0, math.cos(math.radians(yaw)))
-        low = 34 - 44 * (1 - front_k) + rnd.uniform(-6, 6)
-        kick = 1.2 + 0.1 * (i % 2) + rnd.uniform(0, 0.05)
-        A.lock(m, 'hair', to_world, [(yaw * 0.9, 88, 1.04), (yaw, 68, 1.17), (yaw + rnd.uniform(-6, 6), 40, 1.2), (yaw + rnd.uniform(-9, 9), low, kick)],
-               0.22, 0.05, colors=cols, n=22)
+        low = 40 - 44 * (1 - front_k) + rnd.uniform(-6, 6)
+        kick = 1.22 + 0.15 * (i % 3 == 0) + rnd.uniform(0, 0.05)
+        A.lock(m, 'hair', to_world, [(yaw * 0.9 - 22, 83, 1.04), (yaw - 15, 68, 1.15),
+                                    (yaw - 7 + rnd.uniform(-6, 6), 47, 1.23),
+                                    (yaw + rnd.uniform(-9, 9), low, kick)],
+               0.19, 0.046, colors=cols, n=22, tip_p=1.12)
     # a shorter layer between them, so the crown reads as overlapping tiers
     for i, yaw in enumerate(np.linspace(-180, 180, 15)[:-1] - 4):
         front_k = max(0.0, math.cos(math.radians(yaw)))
