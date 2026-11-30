@@ -207,14 +207,15 @@ function load(id: CompanionId, lite: boolean) {
 const TOON_PARS = /* glsl */ `
 varying vec3 vViewPosition;
 uniform vec3 uTint;
+uniform float uFace;
 struct ToonMaterial { vec3 diffuseColor; };
 // two flat tones with a hard edge; cast shadows fall into the same shade tone instead of going grey
 void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
 	float open = clamp( max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) / PI, 0.0, 1.0 );
-	float lit = smoothstep( 0.0, 0.035, dot( geometryNormal, directLight.direction ) ) * smoothstep( 0.42, 0.58, open );
 	float ndl = dot( geometryNormal, directLight.direction );
+	float lit = smoothstep( mix( 0.0, -0.29, uFace ), mix( 0.035, -0.16, uFace ), ndl ) * smoothstep( 0.42, 0.58, open );
 	// a deeper core shadow on surfaces that face well away from the light
-	vec3 shade = mix( uTint, uTint * uTint, smoothstep( -0.5, -0.56, ndl ) );
+	vec3 shade = mix( uTint, uTint * uTint, 1.0 - smoothstep( -0.56, -0.5, ndl ) );
 	reflectedLight.directDiffuse += mix( shade, vec3( 1.0 ), lit ) * material.diffuseColor;
 }
 void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {}
@@ -227,15 +228,16 @@ const TOON_RIM = /* glsl */ `
 		vec3 rimView = normalize( vViewPosition );
 		float rimEdge = smoothstep( 0.6, 0.66, 1.0 - max( dot( normal, rimView ), 0.0 ) );
 		float rimSide = smoothstep( 0.05, 0.3, normal.y * 0.7 - normal.x * 0.7 );
-		outgoingLight += ( diffuseColor.rgb * 0.3 + 0.14 ) * rimEdge * rimSide;
+		outgoingLight += ( diffuseColor.rgb * 0.32 + 0.11 ) * mix( vec3( 0.80, 0.87, 1.0 ), vec3( 1.0, 0.88, 0.83 ), uFace ) * rimEdge * rimSide;
 	}
 	#include <opaque_fragment>
 `
 
-function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string) {
+function toonMaterial(color: THREE.Color, vertexColors: boolean, tint: string, face: boolean) {
   const m = new THREE.MeshToonMaterial({ color, vertexColors })
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTint = { value: new THREE.Color(tint) }
+    shader.uniforms.uFace = { value: Number(face) }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_toon_pars_fragment>', TOON_PARS)
       .replace('#include <opaque_fragment>', TOON_RIM)
@@ -249,12 +251,14 @@ function outlineMaterial(width: number) {
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${width.toFixed(4)};`)
   }
+  m.customProgramCacheKey = () => `ink-${width}`
   return m
 }
 
 /** Swaps the exported materials for cel-shaded ones and adds an inked hull around every lit surface. */
 function stylise(root: THREE.Object3D) {
-  const ink = outlineMaterial(0.011)
+  const ink = outlineMaterial(0.0075)
+  const hairInk = outlineMaterial(0.004)
   const hulls: THREE.SkinnedMesh[] = []
   root.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh
@@ -267,13 +271,15 @@ function stylise(root: THREE.Object3D) {
       mesh.material = new THREE.MeshBasicMaterial({ color: src.color, vertexColors, transparent: src.transparent, depthWrite: !src.transparent, toneMapped: false, side: THREE.DoubleSide })
       return
     }
+    const face = data.kind === 'face'
     mesh.material = data.kind === 'metal'
       ? new THREE.MeshStandardMaterial({ color: src.color, vertexColors, metalness: 0.9, roughness: 0.3 })
-      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4')
+      : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4', face)
     mesh.castShadow = true
-    mesh.receiveShadow = data.kind !== 'metal'
+    const hair = src.name === 'hair'
+    mesh.receiveShadow = data.kind !== 'metal' && !hair && !face
     if (data.outline && mesh.isSkinnedMesh) {
-      const hull = new THREE.SkinnedMesh(mesh.geometry, ink)
+      const hull = new THREE.SkinnedMesh(mesh.geometry, hair || face ? hairInk : ink)
       hull.bind(mesh.skeleton, mesh.bindMatrix)
       hull.frustumCulled = false
       hull.userData.hull = true
@@ -425,7 +431,7 @@ export async function createChibi(id: CompanionId, reducedMotion = false, lite =
     rot('head', -gaze.y * 0.16 + Math.sin(time * 1.1) * 0.015 - cheerK * 0.12 + slumpK * 0.36 + doze * (0.24 + Math.sin(time * 0.9) * 0.03) + nodK * Math.sin(nodPos * Math.PI * 4) * 0.16, yaw * 0.65, tilt * (1 - doze) + doze * 0.2 + Math.sin(time * 0.8) * 0.015 - waveK * 0.09 * waveSide)
     if (bones.eyes) {
       const rest = bones.eyes.userData.rest as THREE.Vector3
-      bones.eyes.position.set(rest.x + gaze.x * 0.012, rest.y + gaze.y * 0.008, rest.z)
+      bones.eyes.position.set(rest.x + gaze.x * 0.007, rest.y + gaze.y * 0.004, rest.z)
     }
 
     // face
