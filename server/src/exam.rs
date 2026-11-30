@@ -1,6 +1,6 @@
 use crate::{bad, now_ms, user_of, ApiError, Db};
 use axum::{extract::State, http::HeaderMap, Json};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 const HISTORY_LIMIT: i64 = 100;
@@ -21,24 +21,40 @@ pub(super) struct ExamResult {
 }
 
 pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch(
+    let tx = db.unchecked_transaction()?;
+    let schema: Option<String> = tx.query_row(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'exam_results'",
+        [],
+        |r| r.get(0),
+    ).optional()?;
+    let legacy = schema.is_some_and(|sql| sql.contains("level BETWEEN 1 AND 3"));
+    if legacy {
+        tx.execute_batch("ALTER TABLE exam_results RENAME TO exam_results_legacy;")?;
+    }
+    tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS exam_results (
            id INTEGER PRIMARY KEY,
            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-           level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 3),
-           score INTEGER NOT NULL CHECK(score BETWEEN 0 AND CASE WHEN level = 3 THEN 300 ELSE 200 END),
+           level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 6),
+           score INTEGER NOT NULL CHECK(score BETWEEN 0 AND CASE WHEN level >= 3 THEN 300 ELSE 200 END),
            completed_at INTEGER NOT NULL
-         );
-         CREATE INDEX IF NOT EXISTS exam_results_user ON exam_results(user_id, id DESC);",
+         );",
     )?;
-    db.execute(
+    if legacy {
+        tx.execute_batch(
+            "INSERT INTO exam_results SELECT id, user_id, level, score, completed_at FROM exam_results_legacy;
+             DROP TABLE exam_results_legacy;",
+        )?;
+    }
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS exam_results_user ON exam_results(user_id, id DESC);")?;
+    tx.execute(
         "DELETE FROM exam_results WHERE id IN (
            SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY id DESC) AS rank FROM exam_results)
            WHERE rank > ?1
          )",
         [HISTORY_LIMIT],
     )?;
-    Ok(())
+    tx.commit()
 }
 
 pub(super) async fn record(State(db): State<Db>, headers: HeaderMap, Json(input): Json<ResultInput>) -> Result<Json<ExamResult>, ApiError> {
@@ -46,8 +62,8 @@ pub(super) async fn record(State(db): State<Db>, headers: HeaderMap, Json(input)
     let user = user_of(&db, &headers)?;
     let max = match input.level {
         1 | 2 => 200,
-        3 => 300,
-        _ => return Err(bad("level must be between 1 and 3")),
+        3..=6 => 300,
+        _ => return Err(bad("level must be between 1 and 6")),
     };
     if !(0..=max).contains(&input.score) {
         return Err(bad(format!("score must be between 0 and {max}")));
@@ -86,7 +102,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        conn.execute("INSERT INTO users VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
+        conn.execute("INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
         let token = crate::open_session(&conn, 1).unwrap();
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).unwrap());
@@ -112,7 +128,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         crate::migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        conn.execute("INSERT INTO users VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
+        conn.execute("INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0), (2, 'two', '', 0)", []).unwrap();
         let headers = |id| {
             let token = crate::open_session(&conn, id).unwrap();
             let mut headers = HeaderMap::new();
@@ -121,7 +137,7 @@ mod tests {
         };
         let (one, two) = (headers(1), headers(2));
         let db = Arc::new(Mutex::new(conn));
-        for (level, score) in [(0, 0), (4, 0), (1, 201), (2, -1), (3, 301)] {
+        for (level, score) in [(0, 0), (7, 0), (1, 201), (2, -1), (3, 301), (6, 301)] {
             assert!(matches!(record(State(db.clone()), one.clone(), Json(ResultInput { level, score })).await, Err(ApiError(StatusCode::BAD_REQUEST, _))));
         }
         assert!(record(State(db.clone()), one.clone(), Json(ResultInput { level: 1, score: 120 })).await.is_ok());
@@ -131,5 +147,36 @@ mod tests {
         assert_eq!(results.iter().map(|r| r.score).collect::<Vec<_>>(), vec![300, 120]);
         let Ok(Json(results)) = history(State(db), two).await else { panic!("missing history") };
         assert!(results.is_empty());
+    }
+
+    #[tokio::test]
+    async fn advances_existing_exam_history_schema_without_losing_results() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::migrate(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users (id, name, password, created_at) VALUES (1, 'one', '', 0);
+             CREATE TABLE exam_results (
+                 id INTEGER PRIMARY KEY,
+                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                 level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 3),
+                 score INTEGER NOT NULL CHECK(score BETWEEN 0 AND CASE WHEN level = 3 THEN 300 ELSE 200 END),
+                 completed_at INTEGER NOT NULL
+             );
+             CREATE INDEX exam_results_user ON exam_results(user_id, id DESC);
+             INSERT INTO exam_results VALUES (42, 1, 2, 184, 789);",
+        ).unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let token = crate::open_session(&conn, 1).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).unwrap());
+        let db = Arc::new(Mutex::new(conn));
+        for level in 4..=6 {
+            assert!(record(State(db.clone()), headers.clone(), Json(ResultInput { level, score: 300 })).await.is_ok());
+        }
+        let Json(results) = history(State(db), headers).await.unwrap_or_else(|_| panic!("missing history"));
+        assert_eq!(results.iter().map(|r| r.level).collect::<Vec<_>>(), vec![6, 5, 4, 2]);
+        let old = results.last().unwrap();
+        assert_eq!((old.id, old.score, old.completed_at), (42, 184, 789));
     }
 }

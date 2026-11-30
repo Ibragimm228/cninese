@@ -2,17 +2,19 @@ import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/AppShell'
 import { RightRail } from '../components/RightRail'
-import { HeadphonesIcon, MicIcon, PenIcon, RefreshIcon, SpeechIcon, TargetIcon } from '../components/icons'
+import { BookIcon, HeadphonesIcon, MicIcon, PenIcon, RefreshIcon, SpeechIcon, TargetIcon } from '../components/icons'
 import { dueLabel, dueWords, learnedWords, reviewForecast, weakWords } from '../lib/progress'
 import { canRecognize } from '../lib/recognition'
 import { hasChineseVoice } from '../lib/speech'
 import { strength } from '../lib/srs'
 import { useApp } from '../lib/store'
+import { useSavedCourse } from '../lib/useCourse'
 
-const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon]
+const modeIcons = [RefreshIcon, TargetIcon, HeadphonesIcon, MicIcon, PenIcon, SpeechIcon, PenIcon, MicIcon, SpeechIcon, BookIcon]
 
 export default function Practice() {
   const s = useApp()
+  useSavedCourse(s)
   const navigate = useNavigate()
   const due = dueWords(s)
   const weak = weakWords(s)
@@ -22,7 +24,7 @@ export default function Practice() {
   const forecast = reviewForecast(s)
   const modes = [
     { id: 'review', title: 'Умное повторение', desc: due.length ? `${due.length} слов` : 'Всё повторено', hanzi: '复', color: '#22a06b', shadow: '#17784f', big: true },
-    { id: 'mistakes', title: 'Работа над ошибками', desc: weak.length ? `${weak.length} слов` : 'Ошибок нет', hanzi: '错', color: '#e5484d', shadow: '#b3282d', disabled: !weak.length },
+    { id: 'mistakes', title: 'Сложные слова', desc: weak.length ? `${weak.length} слов` : 'Пока нет сложных слов', hanzi: '错', color: '#e5484d', shadow: '#b3282d', disabled: !weak.length },
     { id: 'listening', title: 'Аудирование', desc: voice ? 'На слух' : 'Нет китайского голоса', hanzi: '听', color: '#3d7bf7', shadow: '#2557c2', disabled: !voice },
     { id: 'speaking', title: 'Говорение', desc: mic ? 'Вслух в микрофон' : 'Нужен Chrome', hanzi: '说', color: '#f08a00', shadow: '#b86400', disabled: !mic },
     { id: 'writing', title: 'Каллиграфия', desc: 'По чертам', hanzi: '写', color: '#e63b2e', shadow: '#b82a20' },
@@ -30,6 +32,7 @@ export default function Practice() {
     { id: 'handwriting', title: 'Порядок черт', desc: 'Письмо по чертам · спринт на время', hanzi: '笔', color: '#bf2d22', shadow: '#862219' },
     { id: 'pronunciation', title: 'Голос и тоны', desc: 'Запиши слово или фразу · сравни мелодию', hanzi: '调', color: '#5270ba', shadow: '#344d91' },
     { id: 'dialogues', title: 'Мини-диалоги', desc: 'Короткие сцены с твоим спутником', hanzi: '聊', color: '#93569c', shadow: '#703376' },
+    { id: 'reader', title: 'Чтение', desc: 'Истории спутников · HSK 1–6', hanzi: '读', color: '#19746c', shadow: '#15504b' },
   ]
   return (
     <div className="layout-page layout-with-rail">
@@ -75,7 +78,7 @@ export default function Practice() {
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {learned.map((w) => {
-              const st = strength(s.words[w.id])
+              const st = strength(s.words[w.id], s.reviewDrift)
               return (
                 <div key={w.id} className="row-card flex items-center gap-3 rounded-2xl border-2 border-paper-3 bg-card px-4 py-3">
                   <span className="w-14 font-hanzi text-2xl font-semibold">{w.hanzi}</span>

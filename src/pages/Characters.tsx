@@ -15,6 +15,7 @@ import { useApp } from '../lib/store'
 
 export default function Characters() {
   const words = useApp((s) => s.words)
+  const drift = useApp((s) => s.reviewDrift)
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<'all' | 'learned' | 'new'>('all')
   const [open, setOpen] = useState<Word | null>(null)
@@ -63,7 +64,7 @@ export default function Characters() {
             </h2>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
               {list.map((w) => {
-                const st = words[w.id] ? strength(words[w.id]) : 0
+                const st = strength(words[w.id], drift)
                 return (
                   <motion.button
                     key={w.id}

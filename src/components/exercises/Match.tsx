@@ -19,6 +19,7 @@ export function MatchEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'mat
   const [done, setDone] = useState<string[]>([])
   const [wrong, setWrong] = useState<string[]>([])
   const mistakes = useRef(0)
+  const grid = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (done.length === ex.words.length) onChange({ ok: true, mistakes: mistakes.current })
@@ -57,7 +58,14 @@ export function MatchEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'mat
         key={`${side}-${id}`}
         type="button"
         disabled={isDone}
-        onClick={() => tap(side, id)}
+        onClick={(event) => {
+          tap(side, id)
+          if (event.detail === 0 && sel?.side !== side && sel?.id === id) requestAnimationFrame(() => {
+            const next = grid.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+            if (next) next.focus()
+            else grid.current?.focus()
+          })
+        }}
         animate={isDone ? { opacity: 0.35, scale: 0.97 } : { opacity: 1, scale: 1 }}
         className={clsx(
           'card3d flex min-h-[68px] items-center justify-center px-3 py-2 text-center',
@@ -74,7 +82,7 @@ export function MatchEx({ ex, onChange }: ExProps<Extract<Exercise, { type: 'mat
   return (
     <div>
       <ExTitle>Найди пары</ExTitle>
-      <div className="grid grid-cols-2 gap-3 md:gap-4">
+      <div ref={grid} tabIndex={-1} className="grid grid-cols-2 gap-3 md:gap-4">
         <div className="flex flex-col gap-3">
           {left.map((w) =>
             cell(

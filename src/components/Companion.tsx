@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { companionFor, companions, type Companion } from '../data/companions'
 import { addDays, dayKey } from '../lib/date'
-import { learnedWords } from '../lib/progress'
 import { useApp, type CompletionOutcome } from '../lib/store'
 import { auraTier, Companion3D, CompanionPortrait, type Companion3DHandle } from './Companion3D'
 import { ArrowUpRight, SparkIcon } from './icons'
@@ -129,7 +128,7 @@ function ShareCard({ companion }: { companion: Companion }) {
     try {
       const s = useApp.getState()
       const { drawShareCard } = await import('../lib/shareCard')
-      setUrl(await drawShareCard({ companion, name: s.name, streak: s.streak, xp: s.xp, words: learnedWords(s).length, tier: auraTier(s.streak) }))
+      setUrl(await drawShareCard({ companion, name: s.name, streak: s.streak, xp: s.xp, words: Object.keys(s.words).length, tier: auraTier(s.streak) }))
     } catch {
       setFailed(true)
     } finally {

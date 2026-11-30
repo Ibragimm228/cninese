@@ -1,6 +1,6 @@
 import { hskUnitCopy } from './hskUnitCopy'
 import { hsk1, hsk2, hsk3 } from './hskVocabulary'
-import type { HskLevel, Lesson, Sentence, Unit, Word } from './types'
+import type { FoundationLevel, Lesson, Sentence, Unit, Word } from './types'
 
 type W = [hanzi: string, pinyin: string, ru: string, note?: string]
 type S = [tokens: string, ru: string]
@@ -405,7 +405,7 @@ function parseVocabulary(source: string): Word[] {
   })
 }
 
-export const wordsByLevel: Record<HskLevel, Word[]> = {
+export const wordsByLevel: Record<FoundationLevel, Word[]> = {
   1: parseVocabulary(hsk1),
   2: parseVocabulary(hsk2),
   3: parseVocabulary(hsk3),
@@ -445,16 +445,16 @@ for (const u of units) for (const w of u.words) unitOfWord.set(w.id, u)
 
 const LESSON_TITLES = ['Новые слова', 'Ещё слова', 'Закрепление', 'Фразы', 'Практика']
 
-function buildLessons(): Lesson[] {
+export function buildLessons(courseUnits: Unit[], vocabulary: ReadonlyMap<string, Word>): Lesson[] {
   const lessons: Lesson[] = []
-  for (const u of units) {
+  for (const u of courseUnits) {
     const chunks: string[][] = []
     const ids = u.words.map((w) => w.id)
     const size = Math.ceil(ids.length / Math.ceil(ids.length / 4))
     for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size))
     const assigned = new Set<string>()
     chunks.forEach((chunk, i) => {
-      const known = new Set(chunks.slice(0, i + 1).flat().map((id) => wordById.get(id)!.hanzi))
+      const known = new Set(chunks.slice(0, i + 1).flat().map((id) => vocabulary.get(id)!.hanzi))
       const isLast = i === chunks.length - 1
       const fits = u.sentences
         .filter((s) => !assigned.has(s.id))
@@ -493,7 +493,7 @@ function buildLessons(): Lesson[] {
   return lessons
 }
 
-export const lessons: Lesson[] = buildLessons()
+export const lessons: Lesson[] = buildLessons(units, wordById)
 export const lessonById = new Map(lessons.map((l) => [l.id, l]))
 export const lessonsOfUnit = (unitId: string) => lessons.filter((l) => l.unitId === unitId)
 

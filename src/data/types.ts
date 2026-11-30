@@ -1,4 +1,7 @@
-export type HskLevel = 1 | 2 | 3
+export const hskCourseLevels = [1, 2, 3, 4, 5, 6] as const
+export type HskLevel = typeof hskCourseLevels[number]
+export type FoundationLevel = 1 | 2 | 3
+export type AdvancedLevel = Exclude<HskLevel, FoundationLevel>
 
 export type Word = {
   id: string

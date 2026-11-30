@@ -63,34 +63,6 @@
   }
 }
 
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-
-.marquee {
-  display: flex;
-  width: max-content;
-  animation: marquee var(--marquee-speed, 40s) linear infinite;
-}
-.marquee.reverse {
-  animation-direction: reverse;
-}
-@keyframes marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-
-.spin-slow {
-  animation: spin 18s linear infinite;
-}
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 /* tactile 3D button */
 .btn3d {
   position: relative;
@@ -273,8 +245,9 @@ html.lenis body {
 .app-search button:focus-visible { outline-color: var(--color-ink); }
 .lesson-header { padding-block: .5rem; padding-inline-end: calc(var(--layout-gutter) + var(--target-size) + .5rem); }
 .lesson-content { padding-bottom: calc(12rem + env(safe-area-inset-bottom)); }
+.lesson-session :where(button, a):focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; }
+html:has(.lesson-session) { scroll-padding-block-end: calc(12rem + env(safe-area-inset-bottom)); }
 .lesson-actions { padding-block: 1rem calc(1rem + env(safe-area-inset-bottom)); }
-.welcome-main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
 @media (max-width: 480px) {
   .app-topbar { padding-inline-start: .75rem; padding-inline-end: calc(.75rem + var(--target-size) + .5rem); }
   .app-topbar-logo > span:first-child { width: 2rem; height: 2rem; }
@@ -295,7 +268,6 @@ html.lenis body {
   html[data-theme="moli"] .app-topbar-logo { display: none; }
   .lesson-header { padding-block: 1rem; }
   .lesson-actions { padding-block: 1.5rem calc(1.5rem + env(safe-area-inset-bottom)); }
-  .welcome-main { padding-bottom: 2.5rem; }
   .app-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
@@ -329,7 +301,7 @@ html.lenis body {
 .learn-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "intro" "hero" "pet" "track";
+  grid-template-areas: "intro" "levels" "hero" "pet" "track";
   gap: var(--layout-gap);
   width: min(100%, var(--layout-width));
   margin: 0 auto;
@@ -350,7 +322,7 @@ html.lenis body {
   background: var(--color-red);
   color: var(--studio-white);
 }
-.learn-hero-grid, .landing-poster::before {
+.learn-hero-grid {
   position: absolute;
   z-index: -2;
   inset: 0;
@@ -396,7 +368,7 @@ html.lenis body {
 .lesson-row[data-status="done"] .lesson-status { background: var(--color-jade-soft); color: var(--color-jade-dark); }
 .lesson-details { display: grid; gap: .65rem; padding: .6rem .55rem .9rem 1.9rem; color: var(--color-ink-soft); font-size: .86rem; }
 @media (min-width: 1024px) {
-  .learn-layout { grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 31%); grid-template-areas: "intro intro" "hero pet" "track rail"; align-items: stretch; }
+  .learn-layout { grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 31%); grid-template-areas: "intro intro" "levels levels" "hero pet" "track rail"; align-items: stretch; }
   .learn-layout > .right-rail { display: flex; width: auto; }
 }
 
@@ -449,39 +421,8 @@ html.lenis body {
 .pet-celebration strong { padding: 0 .8rem .8rem; font: 800 .95rem var(--font-display); letter-spacing: -.03em; }
 @media (min-width: 640px) { .pet-picker { grid-template-columns: minmax(0, 1fr) 7.5rem; } .pet-roster { grid-template-columns: 1fr; } }
 
-.landing-hero { width: min(100%, 96rem); margin: 0 auto; padding: clamp(5.25rem, 8vw, 6.5rem) var(--layout-gutter) var(--layout-gap); }
-.landing-layout { display: grid; gap: 1.65rem; align-items: center; padding: clamp(1.5rem, 4.5vw, 4rem) 0; }
-.landing-copy { animation: scene-in .65s var(--ease-out-expo) backwards; }
-.landing-copy h1 { margin-top: 1.1rem; font: 730 clamp(2.15rem, 8.65vw, 8.1rem)/.95 var(--font-display); letter-spacing: -.075em; }
-.landing-copy h1 span { color: var(--color-red); }
-.landing-description { max-width: 28rem; margin-top: 1.25rem; color: var(--color-ink-soft); font-size: clamp(1rem, 1.42vw, 1.2rem); line-height: 1.52; }
-.landing-actions { display: flex; align-items: center; gap: .85rem 1.1rem; flex-wrap: wrap; margin-top: 1.45rem; }
-.landing-actions > a:last-child { display: inline-flex; align-items: center; gap: .25rem; font-size: .86rem; font-weight: 750; text-underline-offset: 3px; }
-.landing-actions > a:last-child:hover { text-decoration: underline; }
-.landing-visual { min-width: 0; animation: scene-in .72s var(--ease-out-expo) .1s backwards; }
-.landing-poster { isolation: isolate; position: relative; overflow: hidden; min-height: 16rem; aspect-ratio: 1.27; border-radius: 1.3rem; background: var(--color-red); color: var(--studio-white); }
-.landing-poster > p { position: absolute; z-index: 2; inset: .85rem auto auto .85rem; padding: .44rem .55rem; border: 1px solid; border-radius: 99px; background: var(--studio-lime); color: var(--color-ink); }
-.landing-poster-orbit { inset: 14% 7% auto; }
-.landing-poster-glyph { position: absolute; right: -1%; top: -12%; opacity: .18; font: 900 clamp(10rem, 25vw, 27rem)/1 var(--font-hanzi); }
-.poster-stage { position: absolute; inset: 8% 0 6%; width: 100%; height: 86%; }
-.poster-pet { position: absolute; width: 42%; bottom: 14%; filter: drop-shadow(0 8px 12px #17171333); animation: pet-breathe 4s infinite ease-in-out; }
-.poster-pet--kuroko { left: 1%; rotate: -11deg; animation-delay: -.68s; }
-.poster-pet--ichigo { right: 1%; rotate: 11deg; animation-delay: -1.5s; }
-.poster-pet--chrollo { z-index: 1; width: 48%; bottom: 6%; left: 26%; }
-.landing-words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; margin-top: .5rem; }
-.landing-words button { display: flex; align-items: center; justify-content: space-between; gap: .25rem; min-width: 0; min-height: var(--target-size); padding: .5rem; border: 1px solid var(--studio-rule); border-radius: .6rem; background: var(--studio-white); color: var(--color-ink); text-align: left; transition: background .25s, border-color .25s; }
-.landing-words button:hover { border-color: var(--color-ink); background: var(--studio-lime); }
-.landing-words button > span:first-child { font-size: clamp(.8rem, 1.7vw, 1.5rem); font-weight: 900; }
-.landing-words button strong, .landing-words button small { display: block; font-size: clamp(.56rem, .9vw, .75rem); }
-.landing-words button small { color: var(--color-ink-soft); }
-.landing-words button svg { flex: none; width: clamp(.64rem, 1.15vw, 1rem); }
-@media (min-width: 768px) {
-  .landing-layout { grid-template-columns: 1.14fr 1fr; gap: clamp(1rem, 3vw, 2.6rem); }
-  .landing-copy h1 { font-size: clamp(2.45rem, 6.45vw, 7rem); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .app-scene, .landing-copy, .landing-visual, .poster-pet, .pet-idle, .pet-act--wave, .pet-celebration svg { animation: none; }
+  .app-scene, .pet-idle, .pet-act--wave, .pet-celebration svg { animation: none; }
   .pet-wave { animation: pet-wave-reduced 0s 1s both; }
 }
 @keyframes pet-wave-reduced { from { opacity: 1; } to { opacity: 0; } }

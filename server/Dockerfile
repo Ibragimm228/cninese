@@ -1,8 +1,8 @@
-FROM rust:1-slim AS build
+FROM rust:1-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release
+RUN cargo build --locked --release
 
 FROM debian:bookworm-slim
 COPY --from=build /app/target/release/moli-server /usr/local/bin/moli-server

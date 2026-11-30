@@ -3,19 +3,26 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/AppShell'
+import { CourseLevelPicker, useLevelParam } from '../components/CourseLevelPicker'
 import { SpeakerIcon } from '../components/icons'
-import { hskLevels } from '../data/curriculum'
+import { isAdvanced } from '../data/course'
 import type { HskLevel } from '../data/types'
 import { buildExam, examScale, examScore, examVocabulary, type ExamQuestion } from '../lib/exam'
 import { hasChineseVoice, speak } from '../lib/speech'
 import { useApp } from '../lib/store'
 import { session, submitExamResult, syncAvailable } from '../lib/sync'
+import { useCourseLevel } from '../lib/useCourse'
 
 const sections = { listen: '听力 Аудирование', read: '阅读 Чтение', write: '书写 Письмо' }
 
 export default function Exam() {
+  const [level, select] = useLevelParam(1)
+  return <ExamSession key={level} level={level} select={select} />
+}
+
+function ExamSession({ level, select }: { level: HskLevel; select: (level: HskLevel) => void }) {
+  useCourseLevel(level)
   const words = useApp((s) => s.words)
-  const [level, setLevel] = useState<HskLevel>(1)
   const [questions, setQuestions] = useState<ExamQuestion[]>([])
   const [answers, setAnswers] = useState<string[]>([])
   const [written, setWritten] = useState('')
@@ -57,22 +64,16 @@ export default function Exam() {
     return (
       <div className="layout-page">
         <PageHeader title="Пробный HSK" />
-        <div className="layout-tabs mb-5 flex flex-wrap gap-2" role="group" aria-label="Уровень HSK">
-          {hskLevels.map((value) => (
-            <button type="button" key={value} aria-pressed={level === value} onClick={() => setLevel(value)}
-              className={clsx('rounded-full border border-paper-3 px-4 py-2 text-sm font-bold', level === value ? 'bg-ink text-paper' : 'bg-card text-ink-soft')}>
-              HSK {value}
-            </button>
-          ))}
-        </div>
+        <CourseLevelPicker level={level} select={select} />
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-6">
           <div className="exam-hero relative overflow-hidden rounded-[32px] bg-ink p-5 text-paper md:p-8">
             <span className="pointer-events-none absolute -right-6 -top-10 font-brush text-[220px] leading-none text-red/25">考</span>
             <h2 className="max-w-md font-display text-3xl font-bold leading-tight md:text-4xl">{max} баллов, проходной {pass}</h2>
+            {isAdvanced(level) && <p className="mt-3 text-sm text-paper/80">Короткий пробный тест, не официальный экзамен.</p>}
             <ul className="mt-6 space-y-2 text-paper/70">
               <li>{voice ? '12 заданий на аудирование' : 'Аудирование недоступно без китайского голоса'}</li>
               <li>16 заданий на чтение</li>
-              {level === 3 && <li>6 заданий с вводом иероглифов</li>}
+              {level >= 3 && <li>6 заданий с вводом иероглифов</li>}
             </ul>
             <button
               onClick={() => setQuestions(buildExam(level, hasChineseVoice()))}
@@ -82,7 +83,7 @@ export default function Exam() {
             </button>
           </div>
           <div className="rounded-[32px] border-2 border-paper-3 bg-card p-5 md:p-8">
-            <p className="font-display text-xs font-semibold uppercase tracking-[0.25em] text-ink-soft">Охват лексики</p>
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.25em] text-ink-soft">{isAdvanced(level) ? 'Новые слова уровня' : 'Охват лексики'}</p>
             <div className="mt-4 flex items-end gap-2">
               <span className="font-display text-7xl font-bold text-jade">{coverage}%</span>
             </div>
@@ -90,7 +91,7 @@ export default function Exam() {
               <motion.div className="h-full rounded-full bg-jade" initial={{ width: 0 }} animate={{ width: `${coverage}%` }} transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }} />
             </div>
             <p className="mt-4 text-ink-soft">{known} / {vocabulary.length} слов · {coverage}%</p>
-            <Link to="/learn" className="mt-6 inline-block font-display text-sm font-bold uppercase tracking-wider text-red">
+            <Link to={`/learn?hsk=${level}`} className="mt-6 inline-block font-display text-sm font-bold uppercase tracking-wider text-red">
               Продолжить курс
             </Link>
           </div>
@@ -114,7 +115,7 @@ export default function Exam() {
           <button disabled={saveStatus === 'saving'} onClick={() => { answerCount.current = 0; setQuestions([]); setAnswers([]); setSaveStatus('idle') }} className="btn3d bg-ink px-6 py-3 text-paper [--shadow:#000]">
             Ещё раз
           </button>
-          <Link to="/learn" className="btn3d bg-red px-6 py-3 text-white [--shadow:#a3241a]">
+          <Link to={`/learn?hsk=${level}`} className="btn3d bg-red px-6 py-3 text-white [--shadow:#a3241a]">
             К урокам
           </Link>
         </div>
