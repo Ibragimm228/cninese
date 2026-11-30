@@ -8,7 +8,7 @@ import { SpeakButton } from '../components/SpeakButton'
 import { allWords } from '../data/curriculum'
 import type { Word } from '../data/types'
 import { isSingleSyllable, shuffle } from '../lib/exercises'
-import { TONE_INFO, applyTone, toneOf } from '../lib/pinyin'
+import { TONE_INFO, applyTone, distinctToneChoices, toneOf } from '../lib/pinyin'
 import { sfx } from '../lib/sounds'
 import { hasChineseVoice, speak } from '../lib/speech'
 import { useApp } from '../lib/store'
@@ -77,10 +77,12 @@ export default function Tones() {
   )
 }
 
+const quizTones = TONE_INFO.map((tone) => tone.n)
+
 function ToneQuiz() {
   const recordTone = useApp((s) => s.recordTone)
   const voice = hasChineseVoice()
-  const pool = allWords.filter(isSingleSyllable).filter((w) => toneOf(w.pinyin) !== 5)
+  const pool = allWords.filter((w) => isSingleSyllable(w) && toneOf(w.pinyin) !== 5 && distinctToneChoices(w.pinyin, quizTones))
   const [word, setWord] = useState<Word>(() => shuffle(pool)[0])
   const [answer, setAnswer] = useState<number | null>(null)
   const [score, setScore] = useState({ ok: 0, total: 0, streak: 0 })

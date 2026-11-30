@@ -1,7 +1,7 @@
 import { advancedLevelFromId, getCourse, getSentence, getSentenceToken, getUnit, getWord, getWordUnit } from '../data/course'
 import { allSentences, allWords } from '../data/curriculum'
 import type { HskLevel, Lesson, Sentence, Word } from '../data/types'
-import { applyTone, stripTones, toneOf } from './pinyin'
+import { distinctToneChoices, stripTones, toneOf } from './pinyin'
 import { priorityWords, wordsBeforeLesson, type ReviewProgress } from './progress'
 import { priorityChange } from './srs'
 
@@ -74,10 +74,17 @@ function listen(word: Word, pool?: Word[]): Exercise {
   return { key: k('listen'), type: 'listen', word, options: shuffle([word, ...distractors(word, 3, pool, word.audio)]) }
 }
 
-function tone(word: Word): Exercise {
-  const t = toneOf(word.pinyin)
-  const tones = t === 5 ? [5, 1, 2, 4] : [1, 2, 3, 4]
-  return { key: k('tone'), type: 'tone', word, options: tones.map((n) => applyTone(word.pinyin, n)) }
+function toneExercises(words: Word[], count: number): Exercise[] {
+  const exercises: Exercise[] = []
+  for (const word of words) {
+    if (!isSingleSyllable(word)) continue
+    const tones = toneOf(word.pinyin) === 5 ? [5, 1, 2, 4] : [1, 2, 3, 4]
+    const options = distinctToneChoices(word.pinyin, tones)
+    if (!options) continue
+    exercises.push({ key: k('tone'), type: 'tone', word, options })
+    if (exercises.length === count) break
+  }
+  return exercises
 }
 
 function match(words: Word[]): Exercise {
@@ -202,7 +209,7 @@ export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
     out.push(match([...fresh, ...sample(prev, 2)]))
     const single = fresh.filter(isSingleSyllable)
     if (single.length) {
-      out.push(tone(single[0]))
+      out.push(...toneExercises(single, 1))
       out.push(write(single[single.length > 1 ? 1 : 0]))
     }
     for (const w of sample(fresh, 1)) out.push(choice(w, 'ru-zh', pool))
@@ -218,7 +225,7 @@ export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
   if (lesson.kind === 'review') {
     out.push(match(sample(words, 5)))
     for (const w of sample(words, 4)) out.push(choice(w, Math.random() > 0.5 ? 'zh-ru' : 'ru-zh', words))
-    for (const w of sample(words.filter(isSingleSyllable), 2)) out.push(tone(w))
+    out.push(...toneExercises(shuffle(words), 2))
     sample(sentences, 3).forEach((s, i) => out.push(build(s, i % 2 ? 'zh-ru' : 'ru-zh')))
     for (const s of sample(sentences, 2)) {
       const f = fill(s, scope)
@@ -231,7 +238,7 @@ export function generateLesson(lesson: Lesson, opts: GenOptions): Exercise[] {
   for (const w of sample(words, 3)) out.push(choice(w, 'ru-zh', words))
   for (const w of sample(words, 2)) out.push(opts.voice ? listen(w, words) : choice(w, 'zh-ru', words))
   for (const w of sample(words.filter(isSingleSyllable), 2)) out.push(write(w))
-  for (const w of sample(words.filter(isSingleSyllable), 1)) out.push(tone(w))
+  out.push(...toneExercises(shuffle(words), 1))
   sample(sentences, 5).forEach((s, i) => out.push(build(s, opts.voice && i === 4 ? 'listen' : i % 2 ? 'zh-ru' : 'ru-zh')))
   for (const s of sample(sentences, 2)) {
     const f = fill(s, scope)
@@ -281,7 +288,7 @@ export function generatePractice(mode: PracticeMode, words: Word[], opts: GenOpt
     }
     default: {
       const prompts = pick.map((w, i) => i % 3 === 0 && opts.voice ? listen(w, base) : choice(w, i % 2 ? 'ru-zh' : 'zh-ru', base))
-      for (const w of pick.filter(isSingleSyllable).slice(0, 2)) out.push(tone(w))
+      out.push(...toneExercises(pick, 2))
       if (pick.length > 1) out.push(match(pick.slice(0, 5)))
       if (pick.length > 5) out.push(match(pick.slice(5, 10)))
       for (const s of sample(sentences, 2)) out.push(build(s, 'ru-zh'))

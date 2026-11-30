@@ -51,6 +51,11 @@ export function applyTone(syllable: string, tone: number): string {
   return base.slice(0, idx) + out + base.slice(idx + 1)
 }
 
+export function distinctToneChoices(syllable: string, tones: number[]): string[] | undefined {
+  const choices = tones.map((tone) => applyTone(syllable, tone))
+  return new Set(choices).size === choices.length ? choices : undefined
+}
+
 export const TONE_INFO = [
   { n: 1, name: 'Первый', short: 'ровный', desc: 'Высокий и ровный, как долгая нота «ааа».', path: 'M10 18 L90 18', color: '#3d7bf7' },
   { n: 2, name: 'Второй', short: 'восходящий', desc: 'Поднимается снизу вверх, как удивлённое «а?»', path: 'M10 62 L90 18', color: '#22a06b' },
