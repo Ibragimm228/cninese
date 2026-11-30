@@ -20,14 +20,13 @@ def build(lod=0):
     m.material('hair', '#ffffff', shade=HAIR_DARK, gloss=0.6)
     to_world, tree = A.build_head(m, b)
     face = A.Face(m, to_world, tree)
-    eye = dict(x=0.128, y=-0.055, w=0.142, up=0.07, lo=0.058, pu=2.3, qu=2.0, pl=2.2, ql=1.9, skew=0.05, slant=-0.02,
+    eye = dict(x=0.126, y=-0.055, w=0.156, up=0.055, lo=0.042, pu=2.7, qu=2.0, pl=2.2, ql=1.9, skew=0.05, slant=-0.06,
                lash='#27425e', lash_w=0.017, wing=(0.016, -0.004), lower=0.45, crease_color='#e0a590',
-               iris=dict(rx=0.05, ry=0.06, dy=0.004, top='#2f6fb5', mid='#5fb4ee', low='#bdeaff', ring='#1f4f8c', glow='#e2f7ff', pupil=0.4, pupil_color='#163a66'))
+               iris=dict(rx=0.046, ry=0.052, dy=0.003, top='#2f6fb5', mid='#5fb4ee', low='#bdeaff', ring='#1f4f8c', glow='#e2f7ff', pupil=0.43, pupil_color='#163a66'))
     A.draw_eyes(face, eye)
     A.draw_brows(face, eye, dict(len=0.11, gap=0.045, w=0.012, color='#6aa9cf', arch=0.004, in_y=-0.004, out_y=-0.006))
     A.draw_mouth(face, dict(y=-0.243, w=0.05, bend=0.001, color='#a8584f'))
     A.draw_nose(face)
-    A.draw_blush(face, 0.175, -0.165, 0.055, 0.026, strength=0.14)
     A.fringe_shadow(face, FRINGE, SKIN)
     hair(m, to_world)
     m.material('jersey', '#ffffff', shade='#c9cfe6')
@@ -125,7 +124,11 @@ def uniform(m, b):
     col = np.stack([0.122 * np.sin(a), 2.195 - dip, -0.01 + 0.1 * np.cos(a) + dip * 0.42], axis=1)
     m.add('body', pipe(col, 0.016), 'black', skin)
     m.add('body', pipe(col + [0, -0.024, 0.006], 0.009), 'red', skin)
-    # number 11, front and back
+    for s in (-1, 1):
+        ys = np.linspace(1.3, 1.84, 22)
+        xs = TORSO(ys)[:, 0] * s * 0.78
+        for sg in (-1, 1):
+            m.add('body', pipe(np.stack([xs, ys, front(xs, ys, sg, 0.005)], axis=1), 0.005, 6, False), 'red', skin, subdiv=0)
 
     # shorts
     def trim(p):

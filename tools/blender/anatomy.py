@@ -345,13 +345,13 @@ def lock(m, group, to_world, pts, width, thick=0.035, mat='hair', bone='head', n
         rim = np.concatenate([np.tile(np.abs(np.cos(a)) ** 3, n), [0, 0]])
         col = mixc(col, root_c * np.array([0.62, 0.6, 0.72, 1]), rim * 0.55)
     m.add(group, (v, f), mat, skin or rigid(bone), color=col, subdiv=subdiv, post=gloss(to_world) if colors else None)
-    split = (2 if width >= 0.1 else 0) if split is None else split
+    split = (max(0, 1 - m.lod) if width >= 0.12 else 0) if split is None else split
     if split and not raw:
         rnd = np.random.RandomState(int(abs(ctrl).sum() * 977) % 100000)
         deg = math.degrees(width / 0.3)
         for i in range(split):
             c2 = ctrl.copy()
-            side_k = (i / max(split - 1, 1) * 2 - 1) if split > 1 else 0
+            side_k = (i / (split - 1) * 2 - 1) if split > 1 else rnd.choice((-1, 1))
             c2[:, 0] += side_k * deg * rnd.uniform(0.22, 0.34) * np.linspace(0.4, 1, len(c2))
             c2[:, 2] += 0.022 + 0.02 * np.linspace(0, 1, len(c2)) * rnd.uniform(0.2, 1)
             c2[-1] = c2[-2] + (c2[-1] - c2[-2]) * rnd.uniform(0.55, 0.95)
@@ -359,18 +359,18 @@ def lock(m, group, to_world, pts, width, thick=0.035, mat='hair', bone='head', n
     return path
 
 
-def gloss(to_world, lo=0.14, hi=0.19, strength=0.42):
-    """Zigzag band of light around the crown, the way anime hair is highlighted."""
+def gloss(to_world, lo=0.12, hi=0.19, strength=0.27):
+    """Paint a broken highlight that follows the crown."""
     c = to_world(np.zeros(3))
     hs = np.linalg.norm(to_world(np.array([0, 1.0, 0])) - c)
 
     def post(p, col):
         q = (p - c) / hs
         yaw = np.arctan2(q[:, 0], q[:, 2])
-        saw = np.abs((yaw * 13 / math.pi) % 2 - 1)
-        y = q[:, 1] - 0.05 * saw
+        y = q[:, 1] - 0.022 * np.cos(3 * yaw) - 0.012 * np.cos(17 * yaw)
         rad = np.sqrt((q[:, 0] / 0.3) ** 2 + (q[:, 2] / 0.322) ** 2)
-        k = ((y > lo) & (y < hi) & (rad < 1.5)) * strength
+        k = smooth(lo - 0.016, lo, y) * smooth(hi + 0.016, hi, y)
+        k *= strength * smooth(1.75, 1.25, rad) * (0.65 + 0.35 * np.cos(yaw + 0.6) ** 2)
         out = col.copy()
         out[:, :3] = col[:, :3] + (1 - col[:, :3]) * k[:, None]
         return out

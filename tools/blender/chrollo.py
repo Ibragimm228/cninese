@@ -9,7 +9,7 @@ from outfit import Body, back_hair, box, fan, folds, pipe, tufts, with_sway
 
 SKIN, SKIN_SHADE = '#fbe7dc', '#e6b5a6'
 HAIR, HAIR_TIP, HAIR_DARK = '#3a3a52', '#5a5a7c', '#26263a'
-COAT, TRIM, SHIRT = '#34305a', '#8d86c9', '#17171f'
+COAT, TRIM, SHIRT = '#322d49', '#62557f', '#1b1725'
 
 
 def build(lod=0):
@@ -24,24 +24,25 @@ def build(lod=0):
     m.material('sleeve', COAT)
     m.material('fur', '#f6f2ea')
     m.material('trim', TRIM)
+    m.material('lacing', '#55466b', outline=False)
     m.material('black', '#1c1c24')
     m.material('gem', '#3fc1d6')
     m.material('gold', '#e8b84a')
     m.material('cover', '#8a2334')
     m.material('paper', '#fbf3dd')
-    m.material('print', '#f6f2ea', kind='unlit', outline=False)
+    m.material('print', '#d1ad64', kind='unlit', outline=False)
     to_world, tree = A.build_head(m, b)
     face = A.Face(m, to_world, tree)
-    eye = dict(x=0.125, y=-0.05, w=0.136, up=0.05, lo=0.04, pu=2.6, qu=2.0, pl=2.4, ql=1.8, skew=0.08, slant=0.04,
+    eye = dict(x=0.122, y=-0.05, w=0.148, up=0.039, lo=0.03, pu=2.6, qu=2.0, pl=2.4, ql=1.8, skew=0.08, slant=0.09,
                lash='#1c1c28', lash_w=0.016, wing=(0.022, 0.004), lower=0.4,
-               iris=dict(rx=0.04, ry=0.047, dy=0.002, top='#22222e', mid='#4a4a62', low='#9c9cba', ring='#15151d', glow='#c9c9e2', pupil=0.42, pupil_color='#0c0c12'))
+               iris=dict(rx=0.034, ry=0.038, dy=0.002, top='#272733', mid='#606070', low='#a8a8b9', ring='#15151d', glow='#cccce0', pupil=0.44, pupil_color='#0c0c12'))
     A.draw_eyes(face, eye)
     A.draw_brows(face, eye, dict(len=0.115, gap=0.03, w=0.011, color='#2c2c3c', arch=0.008, in_y=-0.006, out_y=0.0))
     A.draw_mouth(face, dict(y=-0.243, w=0.06, bend=0.004, color='#9a524c'))
     A.draw_nose(face)
     # cross tattoo on the forehead
     ink = lin('#3d2f7a')
-    face.line('face', np.array([[0, 0.2], [0, 0.105]]), 0.014, ink, 2, n=8, taper=(1, 1))
+    face.line('face', np.array([[0, 0.217], [0, 0.098]]), 0.017, ink, 2, n=8, taper=(0.8, 0.8))
     face.line('face', np.array([[-0.034, 0.165], [0.034, 0.165]]), 0.014, ink, 2, n=8, taper=(1, 1))
     hair(m, to_world)
     for s in (1, -1):
@@ -82,6 +83,7 @@ def outfit(m, b):
         gap = np.where(y > 1.56, 0.012 + (y - 1.56) * 0.17, 0.012 + (1.56 - y) * 0.1)
         c[front & (x < gap + 0.022)] = lin(TRIM)
         c[front & (x < gap)] = lin(SHIRT)
+        c[front & (y > 1.77) & (x < (y - 1.77) * 0.28)] = lin(SKIN)
         c[y < 0.5] = lin(TRIM)
         c[(y > 1.5) & (y < 1.58)] = lin('#1c1c24')
         return c
@@ -104,6 +106,11 @@ def outfit(m, b):
         ys = np.linspace(0.5, 2.06, 40)
         gap = np.where(ys > 1.56, 0.012 + (ys - 1.56) * 0.17, 0.012 + (1.56 - ys) * 0.1) + 0.024
         m.add('body', pipe(np.stack([s * gap, ys, coat.z(s * gap, ys, 1, 0.003)], axis=1), 0.008, 6, False), 'trim', skin)
+        for y in (1.64, 1.73, 1.82):
+            yy = np.linspace(y, y + 0.065, 9)
+            xx = s * np.linspace(-0.025, 0.036, 9)
+            m.add('body', pipe(np.stack([xx, yy, coat.z(xx, yy, 1, 0.008)], axis=1), 0.004, 6, False),
+                  'lacing', skin, subdiv=0)
     coat.decal(m, -0.04, 0.04, 1.495, 1.585, 'gold', skin, off=0.012, nx=4, ny=4)
     zb = float(coat.z(np.array([0.0]), np.array([1.54]), 1, 0.016)[0])
     m.add('body', pipe(np.array([[-0.046, 1.49, zb], [0.046, 1.49, zb], [0.046, 1.59, zb], [-0.046, 1.59, zb]]), 0.008, 6), 'gold', skin, subdiv=0)
@@ -112,8 +119,10 @@ def outfit(m, b):
     coat.decal(m, -0.03, 0.03, 1.2, 1.95, 'print', skin, sign=-1, nx=4, ny=14)
     coat.decal(m, -0.14, 0.14, 1.36, 1.43, 'print', skin, sign=-1, nx=10, ny=3)
     # fur collar, dipping at the front
-    ring = coat.loop(2.14, 26, 0.03, dip=lambda a: 0.11 * np.clip(np.cos(a), 0, 1) ** 2)
-    m.add('body', tufts(ring, 0.085, 5), 'fur', A.torso_skin(b), subdiv=1)
+    ring = coat.loop(2.145, 32, 0.042, dip=lambda a: 0.15 * np.clip(np.cos(a), 0, 1) ** 2)
+    m.add('body', tufts(ring, 0.093, 5, squash=(1, 0.85, 1.08)), 'fur', A.torso_skin(b), subdiv=1)
+    lower_ring = coat.loop(2.095, 26, 0.058, dip=lambda a: 0.18 * np.clip(np.cos(a), 0, 1) ** 2)
+    m.add('body', tufts(lower_ring, 0.070, 7, squash=(0.86, 1.12, 0.92)), 'fur', A.torso_skin(b), subdiv=1)
     for s in (1, -1):
         n = 'L' if s > 0 else 'R'
         f = np.array([s, 1, 1])

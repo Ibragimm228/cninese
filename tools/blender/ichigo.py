@@ -28,9 +28,9 @@ def build(lod=0):
     m.material('steel', '#ffffff')
     to_world, tree = A.build_head(m, b)
     face = A.Face(m, to_world, tree)
-    eye = dict(x=0.125, y=-0.055, w=0.138, up=0.052, lo=0.044, pu=2.8, qu=2.2, pl=2.4, ql=1.8, skew=0.1, slant=0.1,
+    eye = dict(x=0.125, y=-0.055, w=0.158, up=0.039, lo=0.03, pu=2.8, qu=2.2, pl=2.4, ql=1.8, skew=0.1, slant=0.20,
                lash='#3a2416', lash_w=0.017, wing=(0.02, 0.008), lower=0.4,
-               iris=dict(rx=0.041, ry=0.048, dy=0.0, top='#6b3a16', mid='#b06a26', low='#f0b866', ring='#4a260d', glow='#ffd898', pupil=0.4, pupil_color='#2a1408'))
+               iris=dict(rx=0.036, ry=0.039, dy=0.0, top='#6b3a16', mid='#b06a26', low='#f0b866', ring='#4a260d', glow='#ffd898', pupil=0.45, pupil_color='#2a1408'))
     A.draw_eyes(face, eye)
     # the permanent scowl
     A.draw_brows(face, eye, dict(len=0.125, gap=0.016, w=0.017, color='#c9591a', arch=-0.004, in_y=-0.03, out_y=0.016, taper=(0.9, 0.3)))
@@ -51,15 +51,15 @@ def hair(m, to_world):
     A.scalp(m, to_world, lambda a: 0.2 - 0.33 * A.smooth(0.5, 1.6, abs(math.remainder(a, math.tau))), color=lin(HAIR))
     cols = (HAIR, HAIR_TIP)
     # spikes in rings from the crown down, each leaning away from the face
-    for pitch, count, length in [(80, 5, 0.6), (58, 9, 0.62), (36, 11, 0.58), (12, 10, 0.5), (-12, 9, 0.4), (-34, 7, 0.3)]:
+    for pitch, count, length in [(80, 4, 0.47), (58, 8, 0.5), (36, 10, 0.51), (12, 9, 0.44), (-12, 9, 0.33), (-34, 7, 0.18)]:
         for i in range(count):
             yaw = (i + 0.5 * (pitch % 3 == 0)) / count * 360 - 180 + rnd.uniform(-8, 8)
             if abs(yaw) < 66 and pitch < 50:
                 continue
-            lean = 14 if abs(yaw) < 100 else 0
+            lean = 18 if abs(yaw) < 100 else 10
             p1 = pitch + rnd.uniform(-6, 10)
             A.lock(m, 'hair', to_world, [(yaw, pitch, 1.0), (yaw + rnd.uniform(-6, 6), p1 + lean * 0.5, 1.0 + length * 0.55), (yaw + rnd.uniform(-12, 12), p1 + lean, 1.0 + length + rnd.uniform(0, 0.1))],
-                   0.2, 0.06, colors=cols, n=14, root=1.0, tip_p=0.9)
+                   0.22, 0.065, colors=cols, n=16, root=1.0, tip_p=1.35, split=0)
     # ragged fringe
     for yaw, tip, wd in FRINGE:
         A.lock(m, 'hair', to_world, [(yaw * 0.5, 72, 1.07), (yaw * 0.85, 52, 1.16), (yaw + rnd.uniform(-4, 4), 36, 1.15), (yaw + rnd.uniform(-9, 9), tip, 1.13)], wd, 0.04, colors=cols)
@@ -102,7 +102,12 @@ def outfit(m, b):
     # koshi-ita: the stiff board at the back of the hakama
     m.add('body', box((0, 1.5, -0.165), (0.2, 0.13, 0.035)), 'sleeve', skin, subdiv=0, smooth_shade=False)
     hak = Body([(0.16, 0.37, 0.27, 0.0), (0.7, 0.32, 0.24, 0.0), (1.2, 0.25, 0.185, 0.0), (1.46, 0.215, 0.155, 0.0)])
-    hak.add(m, 'robe', with_sway(skin, 'sway_hakama', 1.3, 0.7), color=lambda p: np.tile(lin(ROBE), (len(p), 1)), n=112, rows=30, caps=(True, False), subdiv=1, ripple=(14, 0.06))
+    def pleat_color(p):
+        yaw = np.arctan2(p[:, 0], p[:, 2] * 1.35)
+        shade = A.smooth(0.0, 0.7, np.cos(yaw * 10 + 0.25))
+        return A.mixc(lin('#1c1b26'), lin('#393749'), shade)
+
+    hak.add(m, 'robe', with_sway(skin, 'sway_hakama', 1.3, 0.7), color=pleat_color, n=112, rows=30, caps=(True, False), subdiv=1, ripple=(10, 0.085))
     for s in (1, -1):
         n = 'L' if s > 0 else 'R'
         A.arm(m, b, s, skin='sleeve', r=(0.1, 0.1, 0.112, 0.125))

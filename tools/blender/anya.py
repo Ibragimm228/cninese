@@ -25,6 +25,7 @@ def build(lod=0):
     m.material('white', '#fdfcf8')
     m.material('black', '#22202a')
     m.material('gold', GOLD)
+    m.material('ribbon', '#a92336', tint='#e4a0b2')
     m.material('nut', '#d9a968')
     to_world, tree = A.build_head(m, b)
     face = A.Face(m, to_world, tree, b['head_scale'])
@@ -36,7 +37,7 @@ def build(lod=0):
     A.draw_brows(face, eye, dict(len=0.08, gap=0.04, w=0.011, color='#d77a9f', arch=0.008, in_y=0.0, out_y=-0.004))
     A.draw_mouth(face, dict(y=-0.25, w=0.045, bend=0.007, color='#b0554f', open_h=0.07))
     A.draw_nose(face, y=-0.185)
-    A.draw_blush(face, 0.185, -0.185, 0.06, 0.032)
+    A.draw_blush(face, 0.181, -0.185, 0.052, 0.025, strength=0.4)
     A.fringe_shadow(face, FRINGE, SKIN, drop=0.04)
     hair(m, to_world)
     outfit(m, b)
@@ -87,7 +88,7 @@ def outfit(m, b):
         c = np.tile(lin(DRESS), (len(p), 1))
         y = p[:, 1]
         c[(y < 0.9)] = lin(GOLD)
-        c[(y > 1.2) & (y < 1.25)] = lin(GOLD)
+        c[(p[:, 2] > 0) & (y > 1.64) & (np.abs(p[:, 0]) < 0.112)] = lin('#fdfcf8')
         return c
     marks = []
     for s in (1, -1):
@@ -97,18 +98,17 @@ def outfit(m, b):
     # petticoat peeking out under the hem
     under = Body([(0.82, 0.34, 0.31, 0.0), (1.0, 0.25, 0.22, 0.0)])
     under.add(m, 'white', skin, n=96, rows=8, caps=(True, False), subdiv=1, ripple=(12, 0.05))
-    # white collar, gold buttons and chest emblem
+    # Blouse collar, stitching and ribbon clasp.
     col = dress.loop(1.775, 40, 0.012, dip=lambda a: 0.05 * np.clip(np.cos(a), 0, 1) ** 2)
     m.add('body', pipe(col, 0.022), 'white', skin)
-    # gold piping down the front, either side of the buttons
     for s in (1, -1):
-        ys = np.linspace(1.27, 1.72, 24)
-        xs = np.full_like(ys, s * 0.05)
-        m.add('body', pipe(np.stack([xs, ys, dress.z(xs, ys, 1, 0.004)], axis=1), 0.006, 6, False), 'gold', skin)
-    for y in (1.36, 1.46, 1.56):
-        z = dress.z(np.array([0.0]), np.array([y]))[0]
-        m.add('body', ball((0, y, z), 0.02, 12, 8), 'gold', skin)
-    m.add('body', pipe(np.array([[0.0, 1.68, 0.115]]) + np.stack([0.03 * np.cos(np.linspace(0, math.tau, 12, endpoint=False)), 0.03 * np.sin(np.linspace(0, math.tau, 12, endpoint=False)), np.zeros(12)], axis=1), 0.008, 5), 'gold', skin)
+        ys = np.linspace(1.23, 1.64, 24)
+        xs = s * (0.057 + (ys - 1.23) * 0.095)
+        m.add('body', pipe(np.stack([xs, ys, dress.z(xs, ys, 1, 0.005)], axis=1), 0.004, 6, False), 'white', skin, subdiv=0)
+        ribbon = [(0, 1.675, 0.14), (s * 0.049, 1.645, 0.145), (s * 0.068, 1.565, 0.153)]
+        m.add('body', tube([(p, r, 0.009) for p, r in zip(ribbon, (0.013, 0.023, 0.018))], 10, 8),
+              'ribbon', skin, subdiv=1)
+    m.add('body', ball((0, 1.67, 0.158), 1, 16, 8, (0.026, 0.026, 0.012)), 'gold', skin)
     for s in (1, -1):
         n = 'L' if s > 0 else 'R'
         f = np.array([s, 1, 1])
@@ -119,6 +119,7 @@ def outfit(m, b):
         a = np.linspace(0, math.tau, 24, endpoint=False)
         ux = np.cross(d, [0, 0, 1.0])
         m.add('body', pipe(wr - d * 0.062 + np.outer(np.cos(a), ux) * 0.061 + np.outer(np.sin(a), [0, 0, 1.0]) * 0.061, 0.007, 6), 'gold', rigid(f'forearm_{n}'))
+        m.add('body', pipe(wr - d * 0.101 + np.outer(np.cos(a), ux) * 0.059 + np.outer(np.sin(a), [0, 0, 1.0]) * 0.059, 0.005, 6), 'gold', rigid(f'forearm_{n}'))
         A.leg(m, b, s, mat='white', r=(0.098, 0.084, 0.064, 0.068, 0.046))
         at = np.array([s * j['ankle'][0], 0.0, j['ankle'][2]])
         yaw = (0, s * 0.12, 0)

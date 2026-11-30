@@ -214,7 +214,7 @@ void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryP
 	float lit = smoothstep( 0.0, 0.035, dot( geometryNormal, directLight.direction ) ) * smoothstep( 0.42, 0.58, open );
 	float ndl = dot( geometryNormal, directLight.direction );
 	// a deeper core shadow on surfaces that face well away from the light
-	vec3 shade = mix( uTint, uTint * uTint, smoothstep( -0.5, -0.56, ndl ) );
+	vec3 shade = mix( uTint, uTint * uTint, 1.0 - smoothstep( -0.56, -0.5, ndl ) );
 	reflectedLight.directDiffuse += mix( shade, vec3( 1.0 ), lit ) * material.diffuseColor;
 }
 void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {}
@@ -249,12 +249,14 @@ function outlineMaterial(width: number) {
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${width.toFixed(4)};`)
   }
+  m.customProgramCacheKey = () => `ink-${width}`
   return m
 }
 
 /** Swaps the exported materials for cel-shaded ones and adds an inked hull around every lit surface. */
 function stylise(root: THREE.Object3D) {
   const ink = outlineMaterial(0.011)
+  const hairInk = outlineMaterial(0.004)
   const hulls: THREE.SkinnedMesh[] = []
   root.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh
@@ -271,9 +273,10 @@ function stylise(root: THREE.Object3D) {
       ? new THREE.MeshStandardMaterial({ color: src.color, vertexColors, metalness: 0.9, roughness: 0.3 })
       : toonMaterial(src.color, vertexColors, data.tint ?? '#b9a9d4')
     mesh.castShadow = true
-    mesh.receiveShadow = data.kind !== 'metal'
+    const hair = src.name === 'hair'
+    mesh.receiveShadow = data.kind !== 'metal' && !hair
     if (data.outline && mesh.isSkinnedMesh) {
-      const hull = new THREE.SkinnedMesh(mesh.geometry, ink)
+      const hull = new THREE.SkinnedMesh(mesh.geometry, hair ? hairInk : ink)
       hull.bind(mesh.skeleton, mesh.bindMatrix)
       hull.frustumCulled = false
       hull.userData.hull = true

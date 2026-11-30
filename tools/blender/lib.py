@@ -266,6 +266,9 @@ class Model:
         bsdf.inputs['Roughness'].default_value = 0.8
         if alpha:
             m.blend_method = 'BLEND'
+            vertex_color = m.node_tree.nodes.new('ShaderNodeVertexColor')
+            vertex_color.layer_name = 'Color'
+            m.node_tree.links.new(vertex_color.outputs['Alpha'], bsdf.inputs['Alpha'])
         m['kind'] = kind
         m['outline'] = 1 if outline else 0
         m['gloss'] = gloss

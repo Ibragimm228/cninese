@@ -973,10 +973,14 @@ test('the companions have dialogue reactions and both rigged LODs', async () => 
       const file = await readFile(new URL(`../public/models/${id}${suffix}.glb`, import.meta.url))
       assert.equal(file.toString('ascii', 0, 4), 'glTF')
       const model = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
-      for (const name of ['root', 'head', 'hand_L', 'hand_R', 'prop', 'eyes_happy', 'mouth_open']) {
+      for (const name of ['root', 'head', 'hand_L', 'hand_R', 'prop', 'eyes_happy', 'mouth_open', 'eyes_open', 'iris', 'eyes_closed', 'mouth_rest']) {
         assert.ok(model.nodes.some((node) => node.name === name), `${name} is present in ${id}${suffix}`)
       }
       assert.ok(model.skins.length)
+      assert.ok(model.extensionsUsed.includes('KHR_draco_mesh_compression'))
+      assert.ok(model.materials.some((material) => material.name === 'hair' && material.extras.outline))
+      if (id === 'anya') assert.equal(model.materials.find((material) => material.name === 'ink_soft')?.alphaMode, 'BLEND')
+      if (suffix) assert.ok(file.length < 600_000, `${id} lite stays under 600 kB`)
       triangles.push(model.meshes.flatMap((mesh) => mesh.primitives)
         .reduce((count, primitive) => count + model.accessors[primitive.indices].count / 3, 0))
     }
