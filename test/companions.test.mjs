@@ -509,6 +509,34 @@ test('saving unchanged preferences does not change state or claim a newer edit',
   assert.equal(get(), before)
 })
 
+test('pull preserves and uploads offline reader words when the server has the same XP', async (t) => {
+  get().reset()
+  const accountId = 'reader-sync-account'
+  let remote = { xp: 15, words: { 'server-word': review(undefined, true, Date.now()) } }
+  let updatedAt = 10
+  const uploads = []
+  t.after(() => localStorage.removeItem('moli-session'))
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url.endsWith('/api/login')) return Response.json({ token: 'reader-sync', name: 'Learner', accountId })
+    assert.ok(url.endsWith('/api/progress'))
+    if (method !== 'PUT') return Response.json({ state: remote, updatedAt, accountId })
+    const payload = JSON.parse(body)
+    uploads.push(payload)
+    remote = payload.state
+    return Response.json({ updatedAt: ++updatedAt })
+  })
+  await signIn('login', 'reader@example.com', 'new-password')
+  get().addReviewWord('offline-reader-word')
+  await useApp.persist.rehydrate()
+  await pull()
+  assert.equal(get().xp, 15)
+  assert.deepEqual(Object.keys(get().words).sort(), ['offline-reader-word', 'server-word'])
+  assert.equal(uploads[0].base, 10)
+  assert.deepEqual(Object.keys(uploads[0].state.words).sort(), ['offline-reader-word', 'server-word'])
+  await pull()
+  assert.equal(uploads.length, 1)
+})
+
 test('account requests send email credentials, migrate legacy logins and require a successful all-device logout', async (t) => {
   get().reset()
   get().setName('Display name')

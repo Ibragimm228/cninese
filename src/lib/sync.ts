@@ -98,6 +98,16 @@ function longestStudyRun(xpByDay: AppState['xpByDay']): number {
   return best
 }
 
+function mergeWordProgress(a: AppState['words'][string], b: AppState['words'][string]) {
+  const latest = b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a
+  const correct = Math.max(a.correct, b.correct)
+  const wrong = Math.max(a.wrong, b.wrong)
+  const lapses = Math.max(a.lapses, b.lapses)
+  return correct === latest.correct && wrong === latest.wrong && lapses === latest.lapses
+    ? latest
+    : { ...latest, correct, wrong, lapses }
+}
+
 function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state']>): Partial<AppState> {
   const xpByDay = mergeRecords(local.xpByDay, remote.xpByDay, Math.max)
   const lastActiveDay = latestDay(local.lastActiveDay, remote.lastActiveDay)
@@ -115,10 +125,7 @@ function mergeProgress(local: AppState, remote: NonNullable<SavedProgress['state
   return {
     onboarded: local.onboarded || hasCompletedOnboarding(remote),
     ...(comparePreferences(remotePrefs, local) > 0 ? remotePrefs : readPreferences(local)),
-    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), (a, b) => ({
-      ...(b.lastSeen > a.lastSeen || (b.lastSeen === a.lastSeen && b.fsrs.reps > a.fsrs.reps) ? b : a),
-      correct: Math.max(a.correct, b.correct), wrong: Math.max(a.wrong, b.wrong), lapses: Math.max(a.lapses, b.lapses),
-    })),
+    words: mergeRecords(local.words, migrateWords(remote.words ?? {}), mergeWordProgress),
     reviewDrift: remote.reviewDrift && remote.reviewDrift.at > (local.reviewDrift?.at ?? 0) ? remote.reviewDrift : local.reviewDrift,
     xpByDay,
     xp: Math.max(local.xp, remote.xp ?? 0, Object.values(xpByDay).reduce((total, xp) => total + xp, 0)),
@@ -258,17 +265,19 @@ export async function pull(mergeOwnedProgress = false): Promise<void> {
   const prefsOrder = remotePrefs ? (preferAccount ? 1 : comparePreferences(remotePrefs, current)) : 0
   if (state && !mergeOwnedProgress && !hasStash && (state.xp ?? 0) >= current.xp) {
     const { economyUpdatedAt, localAccountId: _, ...progress } = state
+    const remoteWords = migrateWords(state.words ?? {})
+    const words = mergeRecords(remoteWords, current.words, mergeWordProgress)
     applyUploadState({
       ...progress,
       onboarded: current.onboarded || hasCompletedOnboarding(state),
-      words: state.words ? migrateWords(state.words) : current.words,
+      words,
       reviewDrift: state.reviewDrift ?? null,
       ...readWallet({ ...state, economyUpdatedAt }),
       ...(remotePrefs && prefsOrder > 0 ? remotePrefs : prefsOrder < 0 || current.prefsRev
         ? readPreferences(current)
         : readPreferences({ ...current, ...state, hskLevel: state.hskLevel ?? current.hskLevel, theme: current.theme })),
     })
-    if (prefsOrder < 0) await push()
+    if (prefsOrder < 0 || Object.entries(words).some(([id, word]) => word !== remoteWords[id])) await push()
   } else {
     if (state) applyUploadState({
       ...mergeProgress(current, state),
